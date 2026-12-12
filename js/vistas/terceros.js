@@ -1,6 +1,7 @@
 // Clientes y proveedores (un mismo tercero puede ser ambos). Incluye las cuentas bancarias que
 // usa Tesorería para las transferencias y los archivos de pago masivo.
-import { vistaABM, insignia, opciones, icon, el } from "../ui.js";
+import { vistaABM, insignia, opciones, icon, el, abrirModal, toast, confirmar } from "../ui.js";
+import { ROLES_PORTAL } from "../modulos.js";
 import { esc, formatearRuc, compararCuentas } from "../utils.js";
 import { TIPOS_IDENTIFICACION, CONDICIONES, MONEDAS, BANCOS, TIPOS_CUENTA_BANCARIA } from "../config.js";
 
@@ -120,6 +121,7 @@ export default {
           };
           (fila?.cuentasBancarias || []).forEach(agregar);
           form.querySelector("[data-agregar-cuenta]").addEventListener("click", () => agregar({ principal: !tbody.children.length, titular: form.querySelector('[name="razonSocial"]').value }));
+          if (fila?.id && ctx.puede("maestros.editar")) seccionPortal(ctx, form, fila);
         },
         ordenar: (a, b) => String(a.razonSocial).localeCompare(String(b.razonSocial), "es"),
         columnas: [
@@ -147,3 +149,75 @@ export default {
     pintar();
   },
 };
+
+// ---------- Acceso al portal de clientes y proveedores ----------
+// Crea (o reactiva) la ficha usuarios/{correo} con rol de portal, una sola empresa y este tercero.
+// Las reglas de Firestore impiden usar esta vía para dar cualquier otro rol o pisar a un usuario interno.
+async function seccionPortal(ctx, form, t) {
+  const caja = el(`<div class="span-full portal-acceso"><div class="form-titulo">Portal de ${t.esProveedor && !t.esCliente ? "proveedores" : t.esCliente && !t.esProveedor ? "clientes" : "clientes y proveedores"}</div><div data-lista class="ayuda">Cargando accesos…</div>
+    <div class="fila-botones"><button type="button" class="btn btn-secundario btn-chico" data-invitar>${icon("send")}<span>Invitar al portal</span></button>${ctx.db.modo === "local" ? `<button type="button" class="btn btn-fantasma btn-chico" data-simular>${icon("eye")}<span>Ver el portal como este tercero</span></button>` : ""}</div></div>`);
+  form.appendChild(caja);
+  const roles = [t.esProveedor ? "portalProveedor" : null, t.esCliente ? "portalCliente" : null].filter(Boolean);
+  const listar = async () => {
+    try {
+      const fichas = await ctx.db.listar("usuarios", { donde: [["terceroId", "==", t.id], ["rol", "in", Object.keys(ROLES_PORTAL)]], fresco: true });
+      const deEsta = fichas.filter((f) => (f.empresas || []).includes(ctx.empresa.id));
+      caja.querySelector("[data-lista]").innerHTML = deEsta.length
+        ? `<table class="tabla tabla-compacta"><tbody>${deEsta.map((f) => `<tr><td>${esc(f.id)}</td><td>${esc(ROLES_PORTAL[f.rol]?.nombre || f.rol)}</td><td>${f.activo === false ? insignia("Sin acceso", "neutro") : insignia("Activo", "ok")}</td><td>${f.ultimoIngreso ? `último ingreso ${esc(String(f.ultimoIngreso).slice(0, 10))}` : "todavía no ingresó"}</td><td><button type="button" class="btn btn-fantasma btn-chico" data-alternar="${esc(f.id)}">${f.activo === false ? "Reactivar" : "Quitar acceso"}</button></td></tr>`).join("")}</tbody></table>`
+        : "Nadie de este tercero tiene acceso al portal todavía.";
+      caja.querySelectorAll("[data-alternar]").forEach((b) => b.addEventListener("click", async () => {
+        const f = deEsta.find((x) => x.id === b.dataset.alternar);
+        if (!(await confirmar(`${f.activo === false ? "¿Reactivar" : "¿Quitar"} el acceso de ${f.id} al portal?`))) return;
+        await guardarFicha(f.id, { ...f, activo: f.activo === false });
+        toast("Acceso actualizado.");
+        listar();
+      }));
+    } catch {
+      caja.querySelector("[data-lista]").textContent = "No se pudo consultar quién tiene acceso.";
+    }
+  };
+  const guardarFicha = async (correo, f) => {
+    const yo = String(ctx.usuario?.email || "").toLowerCase();
+    await ctx.db.escribirDoc(`usuarios/${correo}`, {
+      rol: f.rol, empresas: [ctx.empresa.id], terceroId: t.id, terceroNombre: t.razonSocial || "", activo: f.activo !== false,
+      nombre: f.nombre || "", invitadoPor: f.invitadoPor || yo, invitadoEn: f.invitadoEn || new Date().toISOString(),
+    });
+  };
+  caja.querySelector("[data-invitar]").addEventListener("click", () => {
+    const cont = el(`<div class="form-grid">
+      <div class="campo span-2"><label for="inv-mail">Correo de Google de la persona <span class="req">*</span></label><input id="inv-mail" type="email" value="${esc(t.email || "")}" placeholder="nombre@empresa.com.py"></div>
+      <div class="campo"><label for="inv-rol">Accede como</label><select id="inv-rol">${roles.map((r) => `<option value="${r}">${esc(ROLES_PORTAL[r].nombre)}</option>`).join("")}</select></div>
+      <p class="ayuda span-full">Va a ver sólo los documentos de <strong>${esc(t.razonSocial || "")}</strong> en ${esc(ctx.empresa.nombre)}. Enviale el enlace del sistema; entra con "Ingresar con Google" usando este correo.</p>
+    </div>`);
+    abrirModal({
+      titulo: "Invitar al portal",
+      contenido: cont,
+      acciones: [
+        { texto: "Cancelar" },
+        {
+          texto: "Dar acceso",
+          clase: "btn-primario",
+          icono: "check",
+          onClick: async () => {
+            const correo = cont.querySelector("#inv-mail").value.trim().toLowerCase();
+            if (!/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(correo)) throw new Error("Escribí un correo válido.");
+            try {
+              await guardarFicha(correo, { rol: cont.querySelector("#inv-rol").value, activo: true });
+            } catch (e) {
+              if (e?.code === "permission-denied") throw new Error("Ese correo ya es usuario del sistema o no tenés permiso para invitar.");
+              throw e;
+            }
+            const enlace = location.origin + location.pathname;
+            toast(`Listo. ${correo} ya puede entrar en ${enlace}`, "ok", 8000);
+            listar();
+          },
+        },
+      ],
+    });
+  });
+  caja.querySelector("[data-simular]")?.addEventListener("click", () => {
+    localStorage.setItem("p02:portalLocal", JSON.stringify({ rol: roles[0], terceroId: t.id, empresaId: ctx.empresa.id }));
+    location.reload();
+  });
+  listar();
+}

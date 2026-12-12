@@ -41,8 +41,16 @@ export default {
             { nombre: "costo", etiqueta: "Costo de referencia", tipo: "dinero" },
             { nombre: "cuentaCompra", etiqueta: "Cuenta de compra", tipo: "datalist", opciones: cuentas, oculto: !cuentas.length },
             { nombre: "cuentaVenta", etiqueta: "Cuenta de venta", tipo: "datalist", opciones: cuentas, oculto: !cuentas.length },
+            { nombre: "enPortal", tipo: "checkbox", textoCheck: "Mostrar en el portal de clientes (código, descripción, unidad, IVA y precio; nunca el costo)" },
             activo,
           ],
+          // El portal no lee "productos" (tiene costos): se publica una copia reducida en catalogoPortal.
+          despues: async (p) => {
+            const publicar = Boolean(p.enPortal) && p.activo !== false;
+            const existe = await ctx.db.obtener(ctx.rutaEmpresa("catalogoPortal"), p.id);
+            if (!publicar && !existe) return;
+            await ctx.db.guardar(ctx.rutaEmpresa("catalogoPortal"), { codigo: p.codigo || "", descripcion: p.descripcion || "", unidad: p.unidad || "UN", tasa: Number(p.tasa ?? 10), precioVenta: Number(p.precioVenta) || 0, activo: publicar }, p.id);
+          },
           ordenar: (a, b) => String(a.codigo).localeCompare(String(b.codigo), "es", { numeric: true }),
           columnas: [
             { titulo: "Código", campo: "codigo", clase: "mono" },
@@ -51,6 +59,7 @@ export default {
             { titulo: "IVA", campo: "tasa", formato: (v) => (Number(v) ? `${v}%` : "Exenta") },
             { titulo: "Precio", campo: "precioVenta", alinear: "der", formato: (v) => fmtNum(v || 0) },
             { titulo: "Unidad", campo: "unidad" },
+            { titulo: "Portal", valor: (p) => (p.enPortal ? "Sí" : ""), formato: (v) => (v ? insignia("En portal", "ok") : "") },
             estadoCol,
           ],
           normalizarAntes: (d, fila, filas) => {

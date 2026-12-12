@@ -1,7 +1,7 @@
 // Usuarios (usuarios/{correo}) y roles con permisos por módulo y acción (config/roles).
 import { encabezado, boton, renderTabla, abrirFormulario, insignia, toast, confirmar, cargando, estadoVacio, icon } from "../ui.js";
 import { esc, fmtFechaHora } from "../utils.js";
-import { MODULOS, ACCIONES, ROLES_DEFECTO, todosLosPermisos } from "../modulos.js";
+import { MODULOS, ACCIONES, ROLES_DEFECTO, todosLosPermisos, ROLES_PORTAL, esRolPortal } from "../modulos.js";
 import { traducirError } from "../auth.js";
 
 const PESTANAS = [
@@ -20,7 +20,7 @@ export default {
       <div data-zona></div>`;
     const zona = contenedor.querySelector("[data-zona]");
     const roles = () => ctx.estado.roles;
-    const nombreRol = (r) => roles()[r]?.nombre || r;
+    const nombreRol = (r) => roles()[r]?.nombre || ROLES_PORTAL[r]?.nombre || r;
 
     // ---------- Usuarios ----------
     async function vistaUsuarios() {
@@ -43,7 +43,7 @@ export default {
           tabla = renderTabla(tablaZona, {
             columnas: [
               { titulo: "Correo", campo: "id", formato: (v, f) => `<strong>${esc(v)}</strong>${f?.nombre ? `<br><small class="ayuda">${esc(f.nombre)}</small>` : ""}` },
-              { titulo: "Rol", campo: "rol", formato: (v) => insignia(nombreRol(v), v === "admin" ? "acento" : "info") },
+              { titulo: "Rol", campo: "rol", formato: (v, f) => insignia(nombreRol(v), v === "admin" ? "acento" : esRolPortal(v) ? "aviso" : "info") + (f?.terceroNombre ? `<br><small class="ayuda">${esc(f.terceroNombre)}</small>` : "") },
               { titulo: "Empresas", valor: (f) => nombreEmpresas(f.empresas) },
               { titulo: "Último ingreso", campo: "ultimoIngreso", formato: (v) => (v ? fmtFechaHora(v) : '<span class="ayuda">Nunca</span>') },
               { titulo: "Estado", valor: (f) => (f.activo === false ? "Inactivo" : "Activo"), formato: (v) => insignia(v, v === "Activo" ? "ok" : "neutro") },
@@ -59,6 +59,8 @@ export default {
         } else tabla.setFilas(filas);
       };
       const editar = (fila = null) => {
+        // Los accesos al portal se manejan desde la ficha del cliente o proveedor (así conservan su tercero).
+        if (fila && esRolPortal(fila.rol)) return toast(`${fila.id} es un acceso al portal de ${fila.terceroNombre || "un tercero"}: se administra desde Maestros → Clientes y proveedores.`, "info", 7000);
         const todas = !fila || !Array.isArray(fila.empresas) || !fila.empresas.length || fila.empresas.includes("*");
         const extra = `
           <div class="form-titulo span-full">Empresas a las que accede</div>

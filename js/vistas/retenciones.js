@@ -11,7 +11,7 @@ const PESTANAS = [
 
 const monto = (n, moneda = "PYG") => fmtNum(n || 0, moneda === "PYG" ? 0 : 2);
 
-function htmlRetencion(r, empresa, tercero) {
+export function htmlRetencion(r, empresa, tercero) {
   const filas = r.detalle || [];
   const rucTercero = tercero?.ruc ? formatearRuc(tercero.ruc, tercero.dv) : r.terceroRuc || "";
   return `

@@ -3,7 +3,7 @@
 import { TIPOS_DOC, MONEDAS, TASAS_IVA, CONDICIONES } from "../config.js";
 import { encabezado, boton, renderTabla, insignia, abrirModal, toast, confirmar, pedirMotivo, opciones, icon, el, estadoVacio, cargando } from "../ui.js";
 import { esc, fmtNum, fmtFecha, fmtFechaHora, parseNum, hoyISO, formatearRuc, normalizar } from "../utils.js";
-import { tipoDoc, estadoInfo, listarDocumentos, prepararDocumento, guardarBorrador, enviar, anular, convertir, controlContraPedido, alAprobar, decimalesMoneda, sumarDias } from "../erp/documentos.js";
+import { tipoDoc, estadoInfo, EDITABLES, listarDocumentos, prepararDocumento, guardarBorrador, enviar, anular, convertir, controlContraPedido, alAprobar, decimalesMoneda, sumarDias } from "../erp/documentos.js";
 import { puedeAprobar, firmar, resumenAprobacion } from "../erp/aprobaciones.js";
 import { imprimirDocumento } from "../imprimir.js";
 
@@ -128,14 +128,25 @@ export default {
           ${(doc.aprobacion?.historial || []).filter((h) => h.accion === "rechazado").map((h) => `<div class="alerta alerta-error" style="margin-top:8px">${icon("ban")}<span>Rechazado por ${esc(h.nombre || h.email)} el ${fmtFechaHora(h.fecha)}${h.comentario ? `: ${esc(h.comentario)}` : ""}</span></div>`).join("")}` : ""}
         ${relacionados.length ? `<h3 class="card-titulo" style="margin-top:14px">Documentos relacionados</h3><table class="tabla tabla-compacta"><tbody>${relacionados.map((r) => `<tr><td>${esc(r.tipoNombre)}</td><td class="mono">${esc(r.numero || "")}</td><td>${fmtFecha(r.fecha)}</td><td class="der num">${dinero(r.total, r.moneda)}</td><td>${insignia(estadoInfo(r.estado).nombre, estadoInfo(r.estado).tono)}</td></tr>`).join("")}</tbody></table>` : ""}
         ${doc.motivoAnulacion ? `<div class="alerta alerta-error" style="margin-top:10px">${icon("ban")}<span>Anulado: ${esc(doc.motivoAnulacion)}</span></div>` : ""}
+        ${doc.origenPortal ? `<div class="alerta alerta-info" style="margin-top:10px">${icon("link")}<span>${d.tercero === "proveedor" ? "Factura enviada por el proveedor desde el portal" : "Pedido hecho por el cliente desde el portal"}${doc.numeroPortal ? ` (n.º provisorio ${esc(doc.numeroPortal)})` : ""}. Revisalo, completá lo que falte y envialo.</span>${doc.adjuntoId ? '<button type="button" class="btn btn-secundario btn-chico" data-ver-adjunto>Ver comprobante adjunto</button>' : ""}</div>` : ""}
+        ${doc.confirmacionProveedor ? `<div class="alerta alerta-ok" style="margin-top:10px">${icon("check2")}<span>El proveedor ${doc.confirmacionProveedor.rechazada ? "<strong>no puede cumplir</strong>" : "confirmó la orden"}${doc.confirmacionProveedor.fechaEntrega ? ` · entrega prevista ${fmtFecha(doc.confirmacionProveedor.fechaEntrega)}` : ""}${doc.confirmacionProveedor.comentario ? ` · “${esc(doc.confirmacionProveedor.comentario)}”` : ""} (${esc(doc.confirmacionProveedor.email || "")}, ${fmtFechaHora(doc.confirmacionProveedor.fecha)})</span></div>` : ""}
         <p class="ayuda" style="margin-top:10px">Cargado por ${esc(doc.createdBy || "—")} el ${fmtFechaHora(doc.createdAt)}${doc.confirmadoPor ? ` · confirmado por ${esc(doc.confirmadoPor)}` : ""}</p>
       </div>`);
 
+      cuerpo.querySelector("[data-ver-adjunto]")?.addEventListener("click", async () => {
+        const a = await ctx.db.obtener(ctx.rutaEmpresa("adjuntosPortal"), doc.adjuntoId);
+        if (!a?.datos || !/^data:image\/(png|jpe?g|webp);base64,/.test(a.datos)) return toast("No se encontró el adjunto.", "aviso");
+        const img = document.createElement("img");
+        img.src = a.datos;
+        img.alt = a.nombre || "Comprobante";
+        img.style.cssText = "max-width:100%;border-radius:8px";
+        abrirModal({ titulo: `Comprobante · ${a.nombre || ""}`, ancho: "lg", contenido: img, acciones: [{ texto: "Cerrar" }] });
+      });
       const acciones = [{ texto: "Cerrar" }];
       const hacer = (fn, msg) => async ({ cerrar }) => { await fn(); toast(msg); cerrar(); await cargar(); return false; };
       acciones.push({ texto: "Imprimir", icono: "printer", cierra: false, onClick: () => imprimirDoc(ctx, tipo, doc, centros) });
-      if (["borrador", "rechazado"].includes(doc.estado) && puede("editar")) acciones.push({ texto: "Editar", icono: "edit", onClick: () => editor(tipo, doc.id, doc) });
-      if (["borrador", "rechazado"].includes(doc.estado) && (puede("crear") || puede("editar")))
+      if (EDITABLES.includes(doc.estado) && puede("editar")) acciones.push({ texto: "Editar", icono: "edit", onClick: () => editor(tipo, doc.id, doc) });
+      if (EDITABLES.includes(doc.estado) && (puede("crear") || puede("editar")))
         acciones.push({ texto: tipo.startsWith("pedido") ? "Enviar a aprobación" : "Confirmar", icono: "send", clase: "btn-primario", onClick: hacer(async () => { const r = await enviar(ctx, tipo, doc); toast(r === "pendiente" ? "Enviado: espera aprobación." : r === "aprobado" ? "Aprobado (no requiere firmas)." : "Documento confirmado."); }, "Listo.") });
       if (puedeAprobar(ctx, doc, modulo)) {
         acciones.push({ texto: "Rechazar", icono: "ban", clase: "btn-peligro", onClick: async ({ cerrar }) => { const m = await pedirMotivo("¿Rechazar este documento? Vuelve a quien lo cargó para corregirlo.", { titulo: "Rechazar", textoOk: "Rechazar", obligatorio: true }); if (m === null) return false; const { aprobacion } = firmar(ctx, doc, "rechazado", m); await ctx.db.guardar(ctx.rutaEmpresa(d.coleccion), { estado: "rechazado", aprobacion }, doc.id); toast("Documento rechazado."); cerrar(); await cargar(); return false; } });
