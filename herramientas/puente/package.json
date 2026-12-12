@@ -1,0 +1,20 @@
+{
+  "name": "vertice-puente",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Puente local de Vértice: SIFEN (consulta de CDC y RUC, emisión y cancelación) y proxy para conectores con claves secretas.",
+  "type": "module",
+  "main": "servidor.mjs",
+  "scripts": {
+    "start": "node servidor.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "facturacionelectronicapy-qrgen": "latest",
+    "facturacionelectronicapy-setapi": "latest",
+    "facturacionelectronicapy-xmlgen": "latest",
+    "facturacionelectronicapy-xmlsign": "latest"
+  }
+}

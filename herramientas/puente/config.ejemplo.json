@@ -1,0 +1,27 @@
+{
+  "puerto": 8787,
+  "ambiente": "test",
+  "token": "cambiá-esto-por-una-clave-larga",
+  "origenesPermitidos": [
+    "https://vertice-py.github.io",
+    "http://localhost:5500"
+  ],
+  "guardarXML": true,
+  "empresas": [
+    {
+      "ruc": "80012345",
+      "certificado": "C:/certificados/empresa.p12",
+      "clave": "clave-del-certificado",
+      "idCSC": "0001",
+      "csc": "ABCD0000000000000000000000000000"
+    }
+  ],
+  "proxyPermitidos": [
+    "api.ejemplo-banco.com.py"
+  ],
+  "proxySecretos": {
+    "api.ejemplo-banco.com.py": {
+      "Authorization": "Bearer clave-secreta-del-banco"
+    }
+  }
+}
