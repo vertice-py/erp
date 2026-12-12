@@ -8,7 +8,7 @@ let usuario = null;
 let auditar = () => false;
 let permiso = () => true;
 // Colecciones donde "eliminar" es lógico (va a la papelera). El resto (config, imágenes de sistema) se borra directo.
-const SIN_PAPELERA = /^(config|usuarios|imagenes)(\/|$)|\/(auditoria|contadores)$/;
+const SIN_PAPELERA = /^(config|usuarios|imagenes|imagenesIndice)(\/|$)|\/(auditoria|contadores|integracionesLog)$/;
 const cache = new Map();
 
 function separarRutaDoc(rutaDoc) {

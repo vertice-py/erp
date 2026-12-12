@@ -4,7 +4,7 @@
 export const APP = {
   nombre: "Vértice ERP",
   marca: "Vértice",
-  version: "0.2.0",
+  version: "0.3.0",
   prefijoStorage: "p02",
 };
 
@@ -329,3 +329,63 @@ export const ESTUDIO_DEFECTO = { nombre: "", ruc: "", dv: "", direccion: "", tel
 
 export const APARIENCIA_DEFECTO = { tema: "auto", acento: "#0f766e", densidad: "normal", nombreApp: APP.nombre };
 export const ACENTOS = ["#0ea5e9", "#6366f1", "#8b5cf6", "#14b8a6", "#10b981", "#f59e0b", "#f43f5e", "#ec4899"];
+
+// ======================================================================================
+// ---------- Funciones de pyme (cheques, multimoneda, kardex, IVA 120, IPS REI, caja chica) ----------
+// Bloque agregado por el módulo de funciones extra. Las cuentas se fusionan con params.cuentas.
+export const CUENTAS_EXTRA_DEFECTO = {
+  chequesCartera: "1.1.2.02", // Documentos a cobrar: cheques diferidos recibidos en cartera
+  chequesDiferidosEmitidos: "2.1.1.02", // Documentos a pagar: cheques diferidos emitidos pendientes de débito
+  fondoFijo: "1.1.1.01", // Caja chica / fondo fijo (por defecto, Caja)
+  gastosCajaChica: "5.2.11", // Gastos varios
+  ivaAPagar: "2.1.2.03",
+};
+
+export const ESTADOS_CHEQUE = {
+  cartera: { recibido: "En cartera", emitido: "Pendiente de débito", tono: "info" },
+  depositado: { recibido: "Depositado", emitido: "Depositado", tono: "acento" },
+  cobrado: { recibido: "Cobrado", emitido: "Debitado", tono: "ok" },
+  rechazado: { recibido: "Rechazado", emitido: "Rechazado", tono: "peligro" },
+  endosado: { recibido: "Endosado", emitido: "Endosado", tono: "neutro" },
+  anulado: { recibido: "Anulado / devuelto", emitido: "Anulado", tono: "neutro" },
+};
+
+// Transiciones permitidas por tipo de cheque.
+export const TRANSICIONES_CHEQUE = {
+  recibido: { cartera: ["depositado", "cobrado", "endosado", "anulado"], depositado: ["cobrado", "rechazado"], rechazado: ["cartera"], cobrado: [], endosado: [], anulado: [] },
+  emitido: { cartera: ["cobrado", "rechazado", "anulado"], rechazado: ["cartera"], cobrado: [], anulado: [] },
+};
+
+export const MONEDAS_COTIZACION = ["USD", "BRL", "ARS", "EUR"];
+
+// Planilla de aportes IPS (sistema REI). VERIFICAR con el formato vigente que publica el IPS:
+// columnas, anchos y códigos cambian; estos valores son sólo un punto de partida editable.
+export const CAMPOS_IPS_REI = [
+  { value: "numeroPatronal", label: "N° patronal" },
+  { value: "ipsNumero", label: "N° de asegurado" },
+  { value: "ci", label: "Cédula" },
+  { value: "nombre", label: "Nombre y apellido" },
+  { value: "periodoMMAAAA", label: "Periodo (MMAAAA)" },
+  { value: "diasTrabajados", label: "Días trabajados" },
+  { value: "imponible", label: "Salario imponible" },
+  { value: "ipsObrero", label: "Aporte obrero" },
+  { value: "ipsPatronal", label: "Aporte patronal" },
+  { value: "aporteTotal", label: "Aporte total" },
+  { value: "categoria", label: "Categoría / código de actividad" },
+];
+export const IPS_REI_DEFECTO = {
+  verificado: false, // marca que alguien comparó el formato con la especificación vigente del IPS
+  numeroPatronal: "",
+  categoria: "",
+  separador: ";",
+  anchoFijo: false,
+  encabezado: true,
+  extension: "txt",
+  nombreArchivo: "REI_{PATRONAL}_{MM}{AAAA}",
+  columnas: [
+    { campo: "numeroPatronal", ancho: 10 }, { campo: "ipsNumero", ancho: 10 }, { campo: "ci", ancho: 10 }, { campo: "nombre", ancho: 40 },
+    { campo: "periodoMMAAAA", ancho: 6 }, { campo: "diasTrabajados", ancho: 2 }, { campo: "imponible", ancho: 12 },
+    { campo: "ipsObrero", ancho: 12 }, { campo: "ipsPatronal", ancho: 12 }, { campo: "aporteTotal", ancho: 12 },
+  ],
+};
+// ======================================================================================

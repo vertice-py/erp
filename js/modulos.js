@@ -20,7 +20,7 @@ export const MODULOS = [
     id: "maestros", nombre: "Maestros", icono: "users", fijo: true,
     descripcion: "Clientes, proveedores, productos, cuentas bancarias y cajas.",
     acciones: ["ver", "crear", "editar", "eliminar"],
-    colecciones: ["terceros", "productos", "cuentasFinancieras", "depositos", "centrosCosto", "catalogoPortal"],
+    colecciones: ["terceros", "productos", "cuentasFinancieras", "depositos", "centrosCosto", "catalogoPortal", "cotizaciones"],
   },
   {
     id: "compras", nombre: "Compras", icono: "cart",
@@ -38,7 +38,7 @@ export const MODULOS = [
     id: "tesoreria", nombre: "Tesorería", icono: "wallet", depende: ["compras", "ventas"],
     descripcion: "Pagos parciales o totales, retenciones, cobros y archivos de pago masivo por banco.",
     acciones: ["ver", "crear", "editar", "aprobar", "anular", "eliminar"],
-    colecciones: ["pagos", "cobros", "lotesPago", "retenciones"],
+    colecciones: ["pagos", "cobros", "lotesPago", "retenciones", "cheques", "diferenciasCambio", "cajasChicas", "rendicionesCaja"],
   },
   {
     id: "contabilidad", nombre: "Contabilidad", icono: "journal",
@@ -49,8 +49,8 @@ export const MODULOS = [
   {
     id: "fiscal", nombre: "Libros fiscales", icono: "book",
     descripcion: "Libro IVA compras y ventas, exportación RG 90 y retenciones.",
-    acciones: ["ver", "exportar"],
-    colecciones: [],
+    acciones: ["ver", "crear", "exportar"],
+    colecciones: ["liquidacionesIva"],
   },
   {
     id: "inventario", nombre: "Inventario", icono: "box",
@@ -74,7 +74,7 @@ export const MODULOS = [
     id: "sistema", nombre: "Sistema", icono: "settings", fijo: true,
     descripcion: "Empresas, configuración, usuarios y roles, papelera y auditoría.",
     acciones: ["ver", "configurar", "eliminar"],
-    colecciones: ["auditoria", "reglasAprobacion", "formatosBanco", "contadores"],
+    colecciones: ["auditoria", "reglasAprobacion", "formatosBanco", "contadores", "integraciones", "integracionesLog"],
   },
 ];
 
@@ -92,17 +92,23 @@ export const RUTAS = {
   cobros: { titulo: "Cobros a clientes", icono: "dollar", modulo: "tesoreria", vista: v("movimientos"), params: { tipo: "cobro" }, empresa: true },
   lotesPago: { titulo: "Pagos masivos", icono: "layers", modulo: "tesoreria", vista: v("lotes"), empresa: true },
   retenciones: { titulo: "Retenciones", icono: "shield", modulo: "tesoreria", vista: v("retenciones"), empresa: true },
+  cheques: { titulo: "Cheques", icono: "ticket", modulo: "tesoreria", vista: v("cheques"), empresa: true },
+  cajaChica: { titulo: "Caja chica", icono: "wallet", modulo: "tesoreria", vista: v("cajaChica"), empresa: true },
+  cotizaciones: { titulo: "Cotizaciones y dif. de cambio", icono: "dollar", modulo: "maestros", vista: v("cotizaciones"), empresa: true },
 
   cuentas: { titulo: "Plan de cuentas", icono: "book", modulo: "contabilidad", vista: v("cuentas"), empresa: true },
   asientos: { titulo: "Asientos", icono: "journal", modulo: "contabilidad", vista: v("asientos"), empresa: true },
   libros: { titulo: "Diario, mayor y balance", icono: "list", modulo: "contabilidad", vista: v("libros"), empresa: true },
 
   libroIva: { titulo: "Libro IVA y RG 90", icono: "book", modulo: "fiscal", vista: v("fiscal"), empresa: true },
+  liquidacionIva: { titulo: "Liquidación de IVA (F120)", icono: "shield", modulo: "fiscal", vista: v("liquidacionIva"), empresa: true },
 
   existencias: { titulo: "Existencias", icono: "box", modulo: "inventario", vista: v("existencias"), empresa: true },
+  kardex: { titulo: "Kardex valorizado", icono: "list", modulo: "inventario", vista: v("kardex"), empresa: true },
 
   empleados: { titulo: "Empleados", icono: "users", modulo: "rrhh", vista: v("empleados"), empresa: true },
   liquidaciones: { titulo: "Sueldos", icono: "dollar", modulo: "rrhh", vista: v("liquidaciones"), empresa: true },
+  ipsRei: { titulo: "Planilla IPS (REI)", icono: "upload", modulo: "rrhh", vista: v("ipsRei"), empresa: true },
 
   reportes: { titulo: "Reportes", icono: "chart", modulo: "reportes", vista: v("reportes"), empresa: true },
 
@@ -115,17 +121,20 @@ export const RUTAS = {
   usuarios: { titulo: "Usuarios y roles", icono: "key", modulo: "sistema", permiso: "sistema.configurar", vista: v("usuarios"), empresa: false },
   papelera: { titulo: "Papelera", icono: "trash", modulo: "sistema", permiso: "sistema.eliminar", vista: v("papelera"), empresa: true },
   auditoria: { titulo: "Auditoría", icono: "eye", modulo: "sistema", permiso: "sistema.configurar", vista: v("auditoria"), empresa: true },
+  // Plataforma: ambientes (sandbox/producción), copias, integraciones, imágenes y sesión (sólo administradores).
+  plataforma: { titulo: "Plataforma", icono: "layers", modulo: "sistema", permiso: "sistema.configurar", soloAdmin: true, vista: v("plataforma"), empresa: true },
+  mapaTerceros: { titulo: "Mapa de clientes y proveedores", icono: "map", modulo: "maestros", vista: v("mapaTerceros"), empresa: true },
 };
 
 export const MENU = [
   { grupo: "General", rutas: ["inicio", "aprobaciones"] },
   { grupo: "Compras", rutas: ["pedidosCompra", "facturasCompra"] },
   { grupo: "Ventas", rutas: ["pedidosVenta", "facturasVenta"] },
-  { grupo: "Tesorería", rutas: ["pagos", "cobros", "lotesPago", "retenciones"] },
-  { grupo: "Contabilidad", rutas: ["cuentas", "asientos", "libros", "libroIva"] },
-  { grupo: "Operación", rutas: ["existencias", "empleados", "liquidaciones", "reportes"] },
-  { grupo: "Maestros", rutas: ["terceros", "productos", "cuentasFinancieras"] },
-  { grupo: "Sistema", rutas: ["empresas", "configuracion", "usuarios", "auditoria", "papelera"] },
+  { grupo: "Tesorería", rutas: ["pagos", "cobros", "lotesPago", "retenciones", "cheques", "cajaChica", "cotizaciones"] },
+  { grupo: "Contabilidad", rutas: ["cuentas", "asientos", "libros", "libroIva", "liquidacionIva"] },
+  { grupo: "Operación", rutas: ["existencias", "kardex", "empleados", "liquidaciones", "ipsRei", "reportes"] },
+  { grupo: "Maestros", rutas: ["terceros", "mapaTerceros", "productos", "cuentasFinancieras"] },
+  { grupo: "Sistema", rutas: ["empresas", "configuracion", "usuarios", "plataforma", "auditoria", "papelera"] },
 ];
 
 export const moduloDe = (id) => MODULOS.find((m) => m.id === id);
