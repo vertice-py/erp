@@ -108,8 +108,8 @@ service cloud.firestore {
     function puedeLeer(u, col) {
       let m = moduloDe(col);
       // Configuración operativa y contadores: cualquier usuario interno con acceso a la empresa.
-      return (u.interno && col in ['contadores', 'reglasAprobacion', 'formatosBanco'])
-        || (col == 'auditoria' && permite(u, 'sistema.configurar'))
+      return (u.interno && col in ['contadores', 'reglasAprobacion', 'formatosBanco', 'integraciones'])
+        || (col in ['auditoria', 'integracionesLog'] && permite(u, 'sistema.configurar'))
         || (m != '' && m != 'sistema' && permite(u, m + '.ver'))
         // Tesorería y reportes leen facturas; las facturas leen terceros y productos.
         || (m == 'maestros' && u.interno)
@@ -120,7 +120,7 @@ service cloud.firestore {
     }
 
     function operativo(u) {
-      return permite(u, 'compras.crear') || permite(u, 'ventas.crear') || permite(u, 'tesoreria.crear') || permite(u, 'rrhh.crear')
+      return permite(u, 'compras.crear') || permite(u, 'ventas.crear') || permite(u, 'tesoreria.crear') || permite(u, 'rrhh.crear') || permite(u, 'fiscal.crear')
         || permite(u, 'compras.aprobar') || permite(u, 'ventas.aprobar') || permite(u, 'rrhh.aprobar')
         || permite(u, 'compras.anular') || permite(u, 'ventas.anular') || permite(u, 'tesoreria.anular') || permite(u, 'rrhh.anular');
     }
@@ -128,7 +128,7 @@ service cloud.firestore {
     function puedeAlta(u, col) {
       let m = moduloDe(col);
       return (m != '' && m != 'sistema' && permite(u, m + '.crear'))
-        || (col in ['reglasAprobacion', 'formatosBanco'] && permite(u, 'sistema.configurar'))
+        || (col in ['reglasAprobacion', 'formatosBanco', 'integraciones'] && permite(u, 'sistema.configurar'))
         || (col == 'asientos' && request.resource.data.get('automatico', false) == true && operativo(u))
         || (col == 'movimientosStock' && request.resource.data.origen.tipo != 'ajuste' && operativo(u));
     }
@@ -139,7 +139,7 @@ service cloud.firestore {
       let papelera = request.resource.data.get('eliminado', false) != resource.data.get('eliminado', false);
       return (
           (enModulo && (!papelera || permite(u, m + '.eliminar')))
-          || (col in ['reglasAprobacion', 'formatosBanco'] && permite(u, 'sistema.configurar'))
+          || (col in ['reglasAprobacion', 'formatosBanco', 'integraciones'] && permite(u, 'sistema.configurar'))
           || (col == 'asientos' && resource.data.get('automatico', false) == true && operativo(u)
               && cambiaSolo(['estado', 'anuladoEn', 'anuladoPor', 'motivoAnulacion', 'updatedAt', 'updatedBy']))
           || (col == 'movimientosStock' && operativo(u) && cambiaSolo(['anulado', 'cantidad', 'cantidadOriginal', 'updatedAt', 'updatedBy']))
@@ -225,12 +225,14 @@ service cloud.firestore {
         (col == 'auditoria' && u.ok && request.resource.data.get('usuario', '') == u.correo
           && request.resource.data.get('en', null) == request.time)
         || (col == 'contadores' && u.interno)
+        // Registro de ejecuciones de conectores: lo crea quien dispara el evento; nadie lo modifica.
+        || (col == 'integracionesLog' && u.interno && sellosAlta(u) && request.resource.data.get('usuario', '') == u.correo)
         || (puedeAlta(u, col) && sellosAlta(u))
         || portalCrea(u, col)
       );
     }
     function cambiarEnEmpresa(u, empresaId, col) {
-      return veEmpresa(u, empresaId) && col != 'auditoria' && (
+      return veEmpresa(u, empresaId) && !(col in ['auditoria', 'integracionesLog']) && (
         (col == 'contadores' && u.interno && request.resource.data.proximo > resource.data.get('proximo', 0))
         || (puedeCambio(u, col) && sellosCambio(u))
         || portalCambia(u, col)
@@ -259,8 +261,12 @@ service cloud.firestore {
       allow update: if cambiarUsuario(acceso(), correo);
     }
 
-    // ---- Imágenes (logos) ----
+    // ---- Imágenes (logos, fotos) y su índice liviano (miniaturas para la galería) ----
     match /imagenes/{id} {
+      allow read: if acceso().ok;
+      allow write: if escribirImagen(acceso());
+    }
+    match /imagenesIndice/{id} {
       allow read: if acceso().ok;
       allow write: if escribirImagen(acceso());
     }
