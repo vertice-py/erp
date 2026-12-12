@@ -6,6 +6,10 @@ import { redondear, hoyISO, uid } from "../utils.js";
 import { reglaPara, iniciarAprobacion } from "./aprobaciones.js";
 import { asientoDeFactura, opsAsiento, opsAnularAsiento } from "./contabilidad.js";
 
+// Estados en los que el documento todavía se puede editar y enviar ("recibida" y "solicitado" son
+// facturas de proveedores y pedidos de clientes que llegaron por el portal y esperan revisión).
+export const EDITABLES = ["borrador", "rechazado", "recibida", "solicitado"];
+
 export const tipoDoc = (t) => {
   const d = TIPOS_DOC[t];
   if (!d) throw new Error(`Tipo de documento desconocido: ${t}`);
@@ -118,16 +122,21 @@ export function prepararDocumento(tipo, datos) {
 export async function guardarBorrador(ctx, tipo, datos, id = null) {
   const def = tipoDoc(tipo);
   const doc = prepararDocumento(tipo, datos);
+  let actual = null;
   if (id) {
-    const actual = await ctx.db.obtener(ctx.rutaEmpresa(def.coleccion), id);
-    if (actual && !["borrador", "rechazado"].includes(actual.estado)) throw new Error(`No se puede modificar: el documento está ${estadoInfo(actual.estado).nombre.toLowerCase()}.`);
+    actual = await ctx.db.obtener(ctx.rutaEmpresa(def.coleccion), id);
+    if (actual && !EDITABLES.includes(actual.estado)) throw new Error(`No se puede modificar: el documento está ${estadoInfo(actual.estado).nombre.toLowerCase()}.`);
   }
   validar(ctx, tipo, doc);
   if (def.numeroExterno) {
     const repetido = (await ctx.db.listar(ctx.rutaEmpresa(def.coleccion))).find((d) => d.id !== id && d.estado !== "anulado" && d.terceroId === doc.terceroId && d.numero === doc.numero && d.timbrado === doc.timbrado && (d.tipo || tipo) === tipo);
     if (repetido) throw new Error(`Ya existe el comprobante ${doc.numero} de este ${def.tercero}.`);
   }
-  if (!id && !def.numeroExterno && !def.numeroFiscal) Object.assign(doc, await tomarNumero(ctx, tipo));
+  // Un pedido que vino del portal (número provisorio WEB-…) recibe su número definitivo al revisarlo.
+  if ((!id || actual?.estado === "solicitado") && !def.numeroExterno && !def.numeroFiscal) {
+    if (actual?.estado === "solicitado") doc.numeroPortal = actual.numero;
+    Object.assign(doc, await tomarNumero(ctx, tipo));
+  }
   if (!id && def.numeroFiscal) doc.numero = doc.numero || "(se asigna al confirmar)";
   doc.estado = "borrador";
   return ctx.db.guardar(ctx.rutaEmpresa(def.coleccion), doc, id);
@@ -137,7 +146,7 @@ export async function guardarBorrador(ctx, tipo, datos, id = null) {
 // Pedidos: enviar → (aprobación) → aprobado. Facturas: confirmar → (aprobación) → emitido.
 export async function enviar(ctx, tipo, doc) {
   const def = tipoDoc(tipo);
-  if (!["borrador", "rechazado"].includes(doc.estado)) throw new Error("Sólo se envían documentos en borrador o rechazados.");
+  if (!EDITABLES.includes(doc.estado)) throw new Error("Sólo se envían documentos en borrador, rechazados o recibidos por el portal.");
   validar(ctx, tipo, doc);
   const regla = await reglaPara(ctx, tipo, doc);
   if (regla) {
@@ -237,7 +246,7 @@ export async function anular(ctx, tipo, doc, motivo) {
   const def = tipoDoc(tipo);
   const ruta = ctx.rutaEmpresa(def.coleccion);
   if (doc.estado === "anulado") throw new Error("El documento ya está anulado.");
-  if (def.afectaSaldo && doc.estado !== "borrador" && Number(doc.saldo) !== Number(doc.total)) throw new Error("Tiene pagos, cobros o notas de crédito aplicados: anulá primero esos movimientos.");
+  if (def.afectaSaldo && !EDITABLES.includes(doc.estado) && Number(doc.saldo) !== Number(doc.total)) throw new Error("Tiene pagos, cobros o notas de crédito aplicados: anulá primero esos movimientos.");
   if (tipo.startsWith("pedido") && (doc.lineas || []).some((l) => l.atendida > 0)) throw new Error("El pedido ya tiene facturas: anulá primero las facturas.");
   const ops = [{ ruta, id: doc.id, doc: { estado: "anulado", saldo: 0, anuladoEn: new Date().toISOString(), anuladoPor: ctx.usuario?.email || "", motivoAnulacion: motivo || "" } }];
   const confirmada = ["emitido", "pagadoParcial", "pagado"].includes(doc.estado);
