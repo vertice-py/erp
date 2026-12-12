@@ -106,6 +106,22 @@ Desde **Maestros → Clientes y proveedores**, al abrir un tercero, **Invitar al
 
 La batería de pruebas de las reglas (emulador de Firestore) cubre 122 casos: lecturas y escrituras por rol y empresa, lotes de confirmación, suplantación de firmas, numeración, auditoría, administración y el aislamiento del portal (otro tercero, otra empresa, colecciones internas, escalada de rol, invitaciones).
 
+## Plataforma (sólo administradores)
+
+Menú del usuario → **Plataforma**.
+
+- **Ambientes.** Producción en `https://vertice-py.github.io/erp/` (Firebase `proyect02-81ad1`) y **sandbox** en `https://vertice-py.github.io/erp/sandbox/` (Firebase `vertice-erp-sb`), con una franja ámbar fija para no confundirlos. Es el mismo código en dos ramas: Producción se publica desde la rama `main` y el sandbox desde la rama `sandbox` (en `…/sandbox/`), con el flujo `.github/workflows/pages.yml` (GitHub → **Settings → Pages → Source: GitHub Actions**). La carpeta `herramientas/`, la documentación y los archivos de configuración del repositorio no se publican. Los cambios nuevos se suben a la rama `sandbox`.
+  - **Promover código a producción:** botón que abre la tarea de GitHub *Promover sandbox a producción* (`.github/workflows/promover.yml`). La corre un administrador con su propia sesión de GitHub escribiendo `PROMOVER`; controla la sintaxis, une la rama `sandbox` en `main` y vuelve a publicar. El sistema nunca guarda claves de GitHub.
+  - **Refrescar el sandbox con datos de producción** (desde el sandbox): elegís empresas y colecciones, opción de **anonimizar** nombres, RUC/CI, teléfonos, correos, direcciones y cuentas. Estima lecturas y escrituras contra el límite diario del plan gratuito (50.000 / 20.000) y se puede detener y continuar.
+  - **Pasar configuración del sandbox a producción:** sólo roles, configuración general, parámetros (conservando contadores y timbrados de producción), reglas de aprobación, formatos de banco y plan de cuentas. Muestra las diferencias antes de escribir y deja constancia en la auditoría de producción. Nunca pasa movimientos ni datos de personas.
+  - **Permisos nuevos de la versión:** agrega a los roles guardados los permisos que trae la versión (por ejemplo `fiscal.crear`) sin quitar nada.
+- **Copias de seguridad.** Exportar a JSON con huella SHA-256; restaurar **sólo en el sandbox** (o en modo local), verificando la huella. La copia nocturna automática y cifrada vive en el repositorio privado `vertice-py/respaldos`.
+- **Integraciones.** *Gemini* (Firebase AI Logic, sin claves en el navegador; App Check con reCAPTCHA Enterprise ya configurado por ambiente), *Google Maps* (clave de navegador restringida a `https://vertice-py.github.io/*`), *webhooks* por evento (factura emitida, pago o cobro confirmado, documento anulado) con registro de cada ejecución, *cotización BCP*, *SIFEN* y el **puente local** (`herramientas/puente`), que guarda certificados y claves fuera del navegador. También: archivos para el Estado (RG 90, IPS REI) y paquete de comprobantes para Vértice Contable.
+- **App Check (Gemini):** Firebase exige App Check para usar Firebase AI Logic. Cada ambiente trae su clave de sitio de reCAPTCHA Enterprise (pública) en `js/entorno.js` y App Check se inicia antes de la primera consulta a Gemini. Firestore y Authentication no lo exigen, así que si reCAPTCHA falla el sistema sigue funcionando y sólo la IA muestra un aviso. En `localhost` se usa el modo depuración: la primera vez el navegador muestra en la consola un *App Check debug token* que hay que registrar en Firebase → App Check → Apps → Administrar tokens de depuración.
+- **Imágenes.** Las fotos se achican (1600 px), pasan a WebP (≈ 40–600 KB) con miniatura de 320 px, y opcionalmente llevan **marca de agua** (texto o logo; esquina, centro o mosaico) con vista previa. Galería con tamaños y reprocesado.
+- **Sesión.** Se cierra sola tras N minutos sin actividad (30 por defecto, con aviso y «Seguir conectado») y al superar la duración máxima (12 h). Se sincroniza entre pestañas y borra los datos guardados en el navegador.
+
+En internet **no existe** el modo local ni forma de cambiar la conexión desde la pantalla: la configuración de Firebase está fija en `js/entorno.js`. El modo local sólo aparece en `localhost`.
 ## Puesta en marcha
 
 1. **Firebase:** crear un proyecto, habilitar Authentication → Google y Firestore, y agregar el dominio de GitHub Pages en Authentication → Settings → Authorized domains.
@@ -147,7 +163,7 @@ herramientas/generar-reglas.mjs
 firestore.rules
 ```
 
-## Limitaciones de esta versión (0.2)
+## Limitaciones de esta versión (0.3)
 
 - **Facturación electrónica:** las facturas de venta se numeran con timbrado, pero todavía no se emiten a SIFEN como documento electrónico (el puente de Contable PY se puede reutilizar más adelante).
 - **Moneda:** un pago o cobro se aplica a facturas de su misma moneda. La diferencia de cambio no se calcula automáticamente.

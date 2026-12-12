@@ -2,3 +2,7 @@ node_modules/
 *.log
 reglas-consola.rules
 .firebase/
+herramientas/puente/config.json
+herramientas/puente/emitidos/
+*.p12
+respaldo-*.json
