@@ -32,8 +32,13 @@ export default {
         { nombre: "inicioEjercicio", etiqueta: "Inicio del ejercicio", tipo: "select", opciones: meses, defecto: "01" },
         { nombre: "activo", tipo: "checkbox", textoCheck: "Activa", defecto: true },
       ],
-      extraForm: () => `<div class="form-titulo span-full">Logo</div><div class="span-full" data-logo></div>`,
+      extraForm: () => `<div class="form-titulo span-full">Logo</div><div class="span-full" data-logo></div><div class="form-titulo span-full">Ubicación</div><div class="span-full" data-ubicacion></div><div class="span-full" data-mapa-chico></div>`,
       alMontarForm: async (form, fila) => {
+        import("../plataforma/mapas.js").then(({ bloqueUbicacion, mapaChico }) => {
+          const dir = () => [form.querySelector('[name="domicilio"]')?.value, form.querySelector('[name="localidad"]')?.value, "Paraguay"].filter(Boolean).join(", ");
+          form._ubicacion = bloqueUbicacion(form.querySelector("[data-ubicacion]"), ctx, { ubicacion: fila?.ubicacion, leerDireccion: dir, titulo: "Ubicación de la empresa" });
+          if (fila?.ubicacion?.lat != null) mapaChico(form.querySelector("[data-mapa-chico]"), ctx, fila.ubicacion, { titulo: fila.nombre, direccion: dir() });
+        }).catch(() => {});
         form._logoId = fila?.logoId || "";
         await selectorImagen(form.querySelector("[data-logo]"), {
           db: ctx.db,
@@ -50,6 +55,7 @@ export default {
       },
       normalizarAntes: (d, fila, filas, form) => {
         d.logoId = form?._logoId || "";
+        if (form?._ubicacion) d.ubicacion = form._ubicacion.valor || null;
         if (!fila) d.modulos = { ...MODULOS_DEFECTO };
         return d;
       },

@@ -392,8 +392,10 @@ export default {
               if (!archivo) throw new Error("Adjuntá la foto de la factura.");
               const propias = await facturasProv();
               if (propias.some((f) => f.numero === numero && f.timbrado === v("#fp-tim") && f.estado !== "anulado")) throw new Error("Esa factura ya fue registrada.");
-              const datos = await comprimirImagen(archivo);
-              const adjuntoId = await ctx.db.guardar(ruta("adjuntosPortal"), { terceroId: portal.terceroId, nombre: archivo.name.slice(0, 120), tipoArchivo: "image/jpeg", datos });
+              // Documento: se achica y comprime (WebP), sin marca de agua.
+              const { procesarFoto } = await import("../imagen.js");
+              const foto = await procesarFoto(archivo, { maxLado: 1800, calidad: 0.78 }, { marca: false });
+              const adjuntoId = await ctx.db.guardar(ruta("adjuntosPortal"), { terceroId: portal.terceroId, nombre: archivo.name.slice(0, 120), tipoArchivo: foto.formato, datos: foto.dataUrl });
               const lineas = [
                 ["#fp-g10", 10], ["#fp-g5", 5], ["#fp-ex", 0],
               ].map(([id, tasa]) => ({ id: uid(), descripcion: v("#fp-desc"), cantidad: 1, precio: parseNum(form.querySelector(id).value) || 0, tasa, ...(v("#fp-oc") ? {} : {}) })).filter((l) => l.precio > 0);
@@ -432,34 +434,3 @@ export default {
     mostrar("resumen");
   },
 };
-
-// Reduce la foto a JPEG de hasta ~800 KB (un documento de Firestore admite 1 MiB).
-async function comprimirImagen(archivo) {
-  if (!/^image\//.test(archivo.type)) throw new Error("El adjunto debe ser una imagen (JPG o PNG).");
-  const url = URL.createObjectURL(archivo);
-  try {
-    const img = await new Promise((res, rej) => {
-      const i = new Image();
-      i.onload = () => res(i);
-      i.onerror = () => rej(new Error("No se pudo leer la imagen."));
-      i.src = url;
-    });
-    let lado = 1800;
-    for (let intento = 0; intento < 6; intento++) {
-      const escala = Math.min(1, lado / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * escala);
-      c.height = Math.round(img.height * escala);
-      const g = c.getContext("2d");
-      g.fillStyle = "#fff";
-      g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(img, 0, 0, c.width, c.height);
-      const datos = c.toDataURL("image/jpeg", 0.78);
-      if (datos.length < 850000) return datos;
-      lado = Math.round(lado * 0.75);
-    }
-    throw new Error("La imagen es demasiado grande. Probá con una foto de menor resolución.");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}

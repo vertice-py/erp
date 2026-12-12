@@ -107,12 +107,20 @@ export default {
           { nombre: "activo", tipo: "checkbox", textoCheck: "Activo", defecto: true },
         ],
         extraForm: () => `
+          <div class="form-titulo span-full">Ubicación</div>
+          <div class="span-full" data-ubicacion></div>
+          <div class="span-full" data-mapa-chico></div>
           <div class="form-titulo span-full">Cuentas bancarias (para transferencias y pagos masivos)</div>
           <div class="span-full tabla-scroll" data-cuentas>
             <table class="tabla tabla-editable"><thead><tr><th>Banco</th><th>Código</th><th>Cuenta</th><th>Tipo</th><th>Moneda</th><th>Titular</th><th>Documento</th><th>Correo</th><th title="Principal">Princ.</th><th></th></tr></thead><tbody></tbody></table>
             <button type="button" class="btn btn-secundario btn-chico" data-agregar-cuenta>${icon("plus")}<span>Agregar cuenta</span></button>
           </div>`,
         alMontarForm: (form, fila) => {
+          import("../plataforma/mapas.js").then(({ bloqueUbicacion, mapaChico }) => {
+            const dir = () => [form.querySelector('[name="direccion"]')?.value, form.querySelector('[name="ciudad"]')?.value, "Paraguay"].filter(Boolean).join(", ");
+            form._ubicacion = bloqueUbicacion(form.querySelector("[data-ubicacion]"), ctx, { ubicacion: fila?.ubicacion, leerDireccion: dir, titulo: `Ubicación de ${fila?.razonSocial || "el cliente o proveedor"}` });
+            if (fila?.ubicacion?.lat != null) mapaChico(form.querySelector("[data-mapa-chico]"), ctx, fila.ubicacion, { titulo: fila.razonSocial, direccion: dir() });
+          }).catch(() => {});
           const tbody = form.querySelector("[data-cuentas] tbody");
           const agregar = (c) => {
             const tr = el(`<table><tbody>${filaCuenta(c)}</tbody></table>`).querySelector("tr");
@@ -142,6 +150,7 @@ export default {
           if (cb.length && !cb.some((c) => c.principal)) cb[0].principal = true;
           for (const c of cb) if (!c.documento) c.documento = datos.tipoIdentificacion === "11" && datos.dv !== null && datos.dv !== undefined ? `${datos.ruc}-${datos.dv}` : datos.ruc;
           datos.cuentasBancarias = cb;
+          if (form._ubicacion) datos.ubicacion = form._ubicacion.valor || null;
           return datos;
         },
       });
