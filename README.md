@@ -1,6 +1,10 @@
-# ERP PY
+# Vértice ERP
 
-ERP modular para empresas de Paraguay. Cubre:
+ERP modular para empresas de Paraguay, con portal para clientes y proveedores.
+
+**Sistema:** https://vertice-py.github.io/erp/ · **Repositorio:** https://github.com/vertice-py/erp
+
+Cubre:
 
 - **Compras:** pedido con aprobaciones → factura → pago (parcial o total) con retenciones.
 - **Ventas:** pedido → factura con timbrado → cobro.
@@ -10,10 +14,11 @@ ERP modular para empresas de Paraguay. Cubre:
 - **Inventario.**
 - **Sueldos e IPS.**
 - **Reportes.**
+- **Portal de clientes y proveedores.**
 
 Las reglas de negocio se configuran desde el propio sistema: módulos, flujos, aprobaciones, numeración y timbrados, retenciones, cuentas contables, formatos de archivo bancario, impresión, usuarios y roles.
 
-Es el segundo proyecto de la serie. Usa la misma base técnica que [Contable PY](https://github.com/Jorgedavidmcoronel/PROYECT01): JavaScript sin compilación, Firebase (Auth con Google y Firestore) y GitHub Pages. Los datos son independientes de Contable PY.
+Usa la misma base técnica que [Vértice Contable](https://github.com/vertice-py/contable): JavaScript sin compilación, Firebase (Auth con Google y Firestore) y GitHub Pages. Los datos son independientes de Vértice Contable.
 
 ## Circuitos
 
@@ -55,6 +60,19 @@ Se activan y desactivan por empresa en **Configuración → Módulos**: el menú
 | Reportes | Cuentas a pagar y a cobrar con antigüedad, compras por proveedor, ventas por cliente y producto, pedidos pendientes, flujo de vencimientos |
 | Sistema (fijo) | Empresas, configuración, usuarios y roles, auditoría, papelera |
 
+## Portal de clientes y proveedores
+
+Desde **Maestros → Clientes y proveedores**, al abrir un tercero, **Invitar al portal** da acceso a un correo de Google. Quien puede editar maestros hace la invitación; el acceso se puede quitar o reactivar desde la misma ficha.
+
+| Quién | Qué ve | Qué puede hacer |
+|---|---|---|
+| Proveedor | Órdenes de compra aprobadas, sus facturas con saldo y vencimiento, pagos confirmados y comprobantes de retención (imprimibles) | Confirmar una orden con fecha de entrega o avisar que no puede cumplir; enviar una factura con la foto del comprobante |
+| Cliente | Facturas emitidas, estado de cuenta, pagos registrados | Imprimir o descargar facturas y recibos; hacer pedidos desde el catálogo del portal |
+
+- Lo que llega por el portal aparece en **Avisos** (campana de la barra superior): las facturas quedan en estado *Recibida por el portal* y los pedidos en *Pedido web*. Compras o Ventas los revisa, los completa y los envía por el circuito normal (aprobación, confirmación). El pedido web recibe su número definitivo al guardarlo.
+- El catálogo del portal muestra sólo los productos marcados con *Mostrar en el portal de clientes*. Se publica una copia con código, descripción, unidad, IVA y precio; el costo nunca sale.
+- En modo local, la ficha del tercero tiene **Ver el portal como este tercero** para probarlo.
+
 ## Configurable desde el sistema
 
 **Configuración** (permiso `sistema.configurar`):
@@ -82,8 +100,11 @@ Se activan y desactivan por empresa en **Configuración → Módulos**: el menú
 - **Efectos permitidos entre módulos:** al confirmar un documento se escriben asientos automáticos y movimientos de stock. Tesorería sólo puede cambiar saldo y estado de una factura.
 - Sólo un administrador edita roles y usuarios, y sólo un administrador borra físicamente; el resto usa la papelera.
 - El primer administrador está fijo en las reglas. La primera vez que entra se guardan los roles por defecto en `config/roles`.
+- **Portal aislado:** un cliente o proveedor ve sólo documentos con su `terceroId` en su única empresa. No lee configuración, maestros, productos (costos), contadores ni datos de otros terceros. Sólo puede crear facturas en estado *recibida* y pedidos en estado *solicitado* con una lista cerrada de campos, y en una orden de compra sólo puede escribir su confirmación.
+- **Auditoría con hora del servidor:** cada registro de auditoría lleva la marca de tiempo de Firestore; las reglas rechazan fechas puestas a mano. Nadie la modifica ni la borra.
+- **Navegador:** política de seguridad de contenido (CSP) que sólo permite scripts propios y del SDK de Firebase, todo dato se escapa antes de mostrarse y la vista previa de impresión corre en un marco aislado sin scripts.
 
-La batería de pruebas de las reglas (emulador de Firestore) cubre 62 casos: lecturas y escrituras por rol y empresa, lotes de confirmación, suplantación de firmas, numeración, auditoría y administración.
+La batería de pruebas de las reglas (emulador de Firestore) cubre 122 casos: lecturas y escrituras por rol y empresa, lotes de confirmación, suplantación de firmas, numeración, auditoría, administración y el aislamiento del portal (otro tercero, otra empresa, colecciones internas, escalada de rol, invitaciones).
 
 ## Puesta en marcha
 
@@ -107,8 +128,8 @@ python -m http.server 8080
 
 ```
 index.html
-css/styles.css          estilos base (compartidos con Contable PY)
-css/erp.css             estilos propios del ERP
+css/styles.css          estilos base (compartidos con Vértice Contable)
+css/erp.css             identidad Vértice, página de inicio, portal
 js/app.js               arranque, sesión, permisos, menú y enrutador
 js/modulos.js           registro de módulos, rutas, permisos y roles por defecto
 js/config.js            valores por defecto (todo se puede cambiar en Configuración)
@@ -121,14 +142,17 @@ js/erp/bancos.js        archivos de pago masivo
 js/erp/fiscal.js        Libro IVA y RG 90
 js/erp/rrhh.js          liquidación de sueldos
 js/vistas/*.js          una pantalla por ruta
+js/vistas/portal.js     portal de clientes y proveedores
 herramientas/generar-reglas.mjs
 firestore.rules
 ```
 
-## Limitaciones de esta versión (0.1)
+## Limitaciones de esta versión (0.2)
 
 - **Facturación electrónica:** las facturas de venta se numeran con timbrado, pero todavía no se emiten a SIFEN como documento electrónico (el puente de Contable PY se puede reutilizar más adelante).
 - **Moneda:** un pago o cobro se aplica a facturas de su misma moneda. La diferencia de cambio no se calcula automáticamente.
 - **Saldos a favor:** las notas de crédito bajan el saldo de la factura de origen; todavía no se aplican como saldo a favor en otro pago.
 - **Formatos bancarios:** son ejemplos genéricos. Hay que cargar el formato exacto que entrega cada banco.
 - **Tasas y porcentajes:** retenciones, IPS y salario mínimo son de referencia y se deben verificar con la normativa vigente.
+- **Consumo de lecturas:** las pantallas leen colecciones completas de la empresa. Con el plan gratuito (Spark) no hay costo, pero un volumen grande o un usuario malintencionado con acceso puede agotar la cuota diaria. Conviene activar Firebase App Check y, con mucho volumen, paginar las consultas.
+- **Auditoría:** se puede desactivar por empresa en Configuración y la escribe el navegador, así que garantiza quién y cuándo, pero no impide que alguien con permisos escriba sin dejar registro usando la API directamente.

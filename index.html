@@ -3,10 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="ERP modular para Paraguay: compras, ventas, tesorería, contabilidad y libros fiscales." />
-    <meta name="theme-color" content="#f6f7fb" />
-    <title>ERP PY</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230ea5e9'/%3E%3Cpath d='M7 15l5-3 5 3M7 11l5-3 5 3' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <!-- Política de seguridad: sólo scripts propios y del SDK de Firebase; nada de objetos ni marcos ajenos. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://*.googleapis.com https://www.gstatic.com https://apis.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="description" content="Vértice ERP: compras con aprobaciones, ventas, tesorería, contabilidad, libros fiscales y portal de clientes y proveedores para empresas de Paraguay." />
+    <meta name="theme-color" content="#0b2545" />
+    <title>Vértice ERP</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%230b2545'/%3E%3Cpath d='M10 13 20 29 30 13' fill='none' stroke='%232dd4bf' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='20' cy='29' r='2.6' fill='white'/%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -15,9 +18,9 @@
   </head>
   <body>
     <div id="app">
-      <div class="pantalla-centro"><div class="cargando"><span class="spinner"></span><span>Iniciando…</span></div></div>
+      <div class="pantalla-centro"><div class="cargando"><span class="spinner"></span><span>Iniciando Vértice ERP…</span></div></div>
     </div>
-    <noscript>Esta aplicación necesita JavaScript habilitado.</noscript>
+    <noscript>Vértice ERP necesita JavaScript habilitado.</noscript>
     <script type="module" src="js/app.js"></script>
   </body>
 </html>
