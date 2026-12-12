@@ -120,7 +120,7 @@ async function htmlFirmas(ctx, responsables, funciones, cfg) {
     const registro = cfg.mostrarRegistro && r.mostrarRegistro !== false && r.registro ? `${r.organismoRegistro ? `${esc(r.organismoRegistro)} ` : "Reg. "}N° ${esc(r.registro)}` : "";
     bloques.push(`
       <div class="firma">
-        <div class="trazo">${firma ? `<img src="${firma}" alt="Firma">` : ""}</div>
+        <div class="trazo">${firma ? `<img src="${esc(firma)}" alt="Firma">` : ""}</div>
         <div class="linea"></div>
         <strong>${esc([r.titulo, r.nombre].filter(Boolean).join(" "))}</strong>
         <span>${esc(r.cargo || etiquetaFuncion(r.funcion))}</span>
@@ -141,7 +141,7 @@ async function armarHTML(ctx, opts, cfg, responsables) {
   ]);
   const firmas = await htmlFirmas(ctx, responsables, opts.firmas || [], cfg);
   const membreteEstudio = cfg.mostrarMembreteEstudio && estudio.nombre
-    ? `<div class="estudio-sup">${logoEstudio ? `<img src="${logoEstudio}" alt="">` : ""}<span>${esc(estudio.nombre)}</span></div>`
+    ? `<div class="estudio-sup">${logoEstudio ? `<img src="${esc(logoEstudio)}" alt="">` : ""}<span>${esc(estudio.nombre)}</span></div>`
     : "";
   const datosEmpresa = empresa
     ? `<strong>${esc(empresa.razonSocial || empresa.nombre)}</strong>
@@ -152,7 +152,7 @@ async function armarHTML(ctx, opts, cfg, responsables) {
   const meta = [cfg.mostrarFechaImpresion ? `Impreso el ${fmtFechaHora(new Date().toISOString())}` : "", cfg.mostrarUsuario && ctx.usuario ? `por ${esc(ctx.usuario.nombre || ctx.usuario.email)}` : ""].filter(Boolean).join(" ");
   const textoPie = [estudio.nombre, estudio.ruc ? `RUC ${formatearRuc(estudio.ruc, estudio.dv)}` : "", estudio.direccion, estudio.telefono, estudio.email, estudio.web].filter(Boolean).map(esc).join(" · ");
   const pie = cfg.mostrarPie
-    ? `<div class="pie">${pieImagen ? `<img class="pie-imagen" src="${pieImagen}" alt="">` : `${logoEstudio ? `<img class="pie-logo" src="${logoEstudio}" alt="">` : ""}<div class="pie-texto">${estudio.pieTexto ? `${esc(estudio.pieTexto)}<br>` : ""}${textoPie}</div>`}<div class="pie-meta">${meta}</div></div>`
+    ? `<div class="pie">${pieImagen ? `<img class="pie-imagen" src="${esc(pieImagen)}" alt="">` : `${logoEstudio ? `<img class="pie-logo" src="${esc(logoEstudio)}" alt="">` : ""}<div class="pie-texto">${estudio.pieTexto ? `${esc(estudio.pieTexto)}<br>` : ""}${textoPie}</div>`}<div class="pie-meta">${meta}</div></div>`
     : "";
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(opts.titulo)}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -162,9 +162,9 @@ async function armarHTML(ctx, opts, cfg, responsables) {
         <thead><tr><td>
           ${membreteEstudio}
           <div class="membrete">
-            ${logoEmpresa ? `<img class="logo" src="${logoEmpresa}" alt="">` : ""}
+            ${logoEmpresa ? `<img class="logo" src="${esc(logoEmpresa)}" alt="">` : ""}
             <div class="empresa">${datosEmpresa}</div>
-            <div class="doc"><h1>${esc(opts.titulo)}</h1>${opts.subtitulo ? `<span>${opts.subtitulo}</span>` : ""}</div>
+            <div class="doc"><h1>${esc(opts.titulo)}</h1>${opts.subtitulo ? `<span>${esc(opts.subtitulo)}</span>` : ""}</div>
           </div>
         </td></tr></thead>
         <tfoot><tr><td><div class="espacio-pie"></div></td></tr></tfoot>
@@ -199,7 +199,7 @@ export async function imprimirDocumento(ctx, opts) {
         ${funcionesDisponibles.length ? funcionesDisponibles.map((f) => `<label class="switch switch-chico"><input type="checkbox" data-firma="${esc(f)}" ${firmas.includes(f) ? "checked" : ""}><span class="switch-pista"></span><span class="switch-texto">${esc(etiquetaFuncion(f))}</span></label>`).join("") : `<span class="ayuda">la empresa no tiene responsables cargados</span>`}
       </span>
     </div>
-    <iframe class="impresion-marco" title="Vista previa de impresión"></iframe>`;
+    <iframe class="impresion-marco" title="Vista previa de impresión" sandbox="allow-same-origin allow-modals"></iframe>`;
   const marco = contenido.querySelector("iframe");
   const pintar = async () => {
     marco.srcdoc = await armarHTML(ctx, { ...opts, firmas }, cfg, responsables);

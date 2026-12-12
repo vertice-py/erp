@@ -20,13 +20,13 @@ export const MODULOS = [
     id: "maestros", nombre: "Maestros", icono: "users", fijo: true,
     descripcion: "Clientes, proveedores, productos, cuentas bancarias y cajas.",
     acciones: ["ver", "crear", "editar", "eliminar"],
-    colecciones: ["terceros", "productos", "cuentasFinancieras", "depositos", "centrosCosto"],
+    colecciones: ["terceros", "productos", "cuentasFinancieras", "depositos", "centrosCosto", "catalogoPortal"],
   },
   {
     id: "compras", nombre: "Compras", icono: "cart",
     descripcion: "Pedido de compra con aprobaciones → factura de compra → cuentas a pagar.",
     acciones: ["ver", "crear", "editar", "aprobar", "anular", "eliminar"],
-    colecciones: ["pedidosCompra", "facturasCompra"],
+    colecciones: ["pedidosCompra", "facturasCompra", "adjuntosPortal"],
   },
   {
     id: "ventas", nombre: "Ventas", icono: "receipt",
@@ -154,3 +154,21 @@ export const ROLES_DEFECTO = {
 
 // Módulos activos por defecto en una empresa nueva.
 export const MODULOS_DEFECTO = Object.fromEntries(MODULOS.map((m) => [m.id, true]));
+
+// ---------- Portal de clientes y proveedores ----------
+// Un cliente o proveedor invitado entra con su cuenta de Google y ve sólo sus documentos. Su ficha
+// (usuarios/{correo}) tiene uno de estos roles, una sola empresa y el id del tercero. No son roles
+// editables: sus permisos están fijos en las reglas de Firestore.
+export const ROLES_PORTAL = {
+  portalProveedor: { nombre: "Portal · proveedor", descripcion: "Ve sus órdenes de compra, facturas, pagos y retenciones; confirma órdenes y envía facturas." },
+  portalCliente: { nombre: "Portal · cliente", descripcion: "Ve sus facturas, estado de cuenta y cobros; descarga facturas y hace pedidos." },
+};
+export const esRolPortal = (rol) => Object.prototype.hasOwnProperty.call(ROLES_PORTAL, rol);
+
+// Campos que un usuario del portal puede escribir (las reglas rechazan cualquier otro).
+export const CAMPOS_PORTAL = {
+  facturaProveedor: ["tipo", "estado", "origenPortal", "terceroId", "terceroNombre", "terceroRuc", "numero", "timbrado", "fecha", "vencimiento", "condicion", "plazoDias", "moneda", "cotizacion", "lineas", "totales", "total", "totalGs", "periodo", "observaciones", "adjuntoId", "createdAt", "createdBy", "updatedAt", "updatedBy"],
+  pedidoCliente: ["tipo", "estado", "origenPortal", "terceroId", "terceroNombre", "terceroRuc", "numero", "fecha", "fechaEntrega", "condicion", "plazoDias", "moneda", "cotizacion", "lineas", "totales", "total", "totalGs", "vencimiento", "periodo", "observaciones", "createdAt", "createdBy", "updatedAt", "updatedBy"],
+  adjunto: ["terceroId", "nombre", "tipoArchivo", "datos", "createdAt", "createdBy", "updatedAt", "updatedBy"],
+  invitacion: ["rol", "empresas", "terceroId", "terceroNombre", "activo", "nombre", "invitadoPor", "invitadoEn", "ultimoIngreso", "updatedAt", "updatedBy"],
+};

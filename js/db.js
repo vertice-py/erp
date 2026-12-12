@@ -48,6 +48,7 @@ function crearAdaptadorLocal() {
   const col = (ruta) => (datos[ruta] ||= {});
   return {
     tipo: "local",
+    selloServidor: () => new Date().toISOString(),
     async siguiente(ruta, id, minimo) {
       const actual = Number(col(ruta)[id]?.proximo || 0);
       const n = Math.max(actual, Number(minimo) || 1);
@@ -102,6 +103,8 @@ function crearAdaptadorFirestore(fb) {
   };
   return {
     tipo: "firebase",
+    // Hora del servidor (las reglas exigen que la auditoría la lleve: no se puede fechar a mano).
+    selloServidor: () => f.serverTimestamp(),
     // Numeración sin saltos ni repetidos aunque dos usuarios guarden a la vez.
     async siguiente(ruta, id, minimo, sello) {
       const ref = f.doc(db, ruta, id);
@@ -173,7 +176,8 @@ async function registrarAuditoria(ruta, id, operacion, resumen) {
   try {
     await adaptador.crear(`empresas/${m[1]}/auditoria`, {
       fecha: new Date().toISOString(),
-      usuario: usuario?.email || "",
+      en: adaptador.selloServidor(),
+      usuario: (usuario?.email || "").toLowerCase(),
       coleccion: m[2],
       registro: id,
       operacion,

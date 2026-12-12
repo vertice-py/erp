@@ -2,8 +2,9 @@
 // desde Configuración; estos valores sólo se usan cuando la empresa todavía no definió los suyos.
 
 export const APP = {
-  nombre: "ERP PY",
-  version: "0.1.0",
+  nombre: "Vértice ERP",
+  marca: "Vértice",
+  version: "0.2.0",
   prefijoStorage: "p02",
 };
 
@@ -101,6 +102,8 @@ export const ESTADOS = {
   pagadoParcial: { nombre: "Saldo parcial", tono: "acento" },
   pagado: { nombre: "Cancelado", tono: "ok" },
   anulado: { nombre: "Anulado", tono: "error" },
+  recibida: { nombre: "Recibida por el portal", tono: "aviso" },
+  solicitado: { nombre: "Pedido web", tono: "aviso" },
 };
 
 // ---------- Tesorería ----------
@@ -324,5 +327,5 @@ export const IMPRESION_DEFECTO = {
 
 export const ESTUDIO_DEFECTO = { nombre: "", ruc: "", dv: "", direccion: "", telefono: "", email: "", web: "", pieTexto: "", logoId: "", pieImagenId: "" };
 
-export const APARIENCIA_DEFECTO = { tema: "auto", acento: "#0ea5e9", densidad: "normal", nombreApp: APP.nombre };
+export const APARIENCIA_DEFECTO = { tema: "auto", acento: "#0f766e", densidad: "normal", nombreApp: APP.nombre };
 export const ACENTOS = ["#0ea5e9", "#6366f1", "#8b5cf6", "#14b8a6", "#10b981", "#f59e0b", "#f43f5e", "#ec4899"];

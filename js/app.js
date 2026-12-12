@@ -1,5 +1,5 @@
 import { APP, PARAMETROS_DEFECTO, APARIENCIA_DEFECTO } from "./config.js";
-import { RUTAS, MENU, ROLES_DEFECTO, MODULOS, MODULO_DE_COLECCION, MODULOS_DEFECTO, todosLosPermisos } from "./modulos.js";
+import { RUTAS, MENU, ROLES_DEFECTO, MODULOS, MODULO_DE_COLECCION, MODULOS_DEFECTO, todosLosPermisos, ROLES_PORTAL, esRolPortal } from "./modulos.js";
 import { obtenerConfigFirebase, guardarConfigFirebase, iniciarFirebase } from "./firebase-config.js";
 import { crearAuth, traducirError } from "./auth.js";
 import { db } from "./db.js";
@@ -10,6 +10,8 @@ const CLAVE_MODO = "p02:modo";
 const CLAVE_EMPRESA = "p02:empresa";
 const CLAVE_PERIODO = "p02:periodo";
 const CLAVE_APARIENCIA = "p02:apariencia";
+// Sólo modo local: permite probar el portal "como" un cliente o proveedor.
+export const CLAVE_PORTAL_LOCAL = "p02:portalLocal";
 
 const estado = {
   modo: null,
@@ -19,6 +21,7 @@ const estado = {
   ficha: null,
   esAdmin: false,
   rol: "consulta",
+  portal: null, // { rol, terceroId } si quien entra es un cliente o proveedor invitado
   roles: structuredClone(ROLES_DEFECTO),
   permisos: {},
   config: {},
@@ -55,7 +58,9 @@ function aplicarApariencia(a) {
 
 function leerAparienciaLocal() {
   try {
-    return { ...APARIENCIA_DEFECTO, ...JSON.parse(localStorage.getItem(CLAVE_APARIENCIA) || "{}") };
+    const a = { ...APARIENCIA_DEFECTO, ...JSON.parse(localStorage.getItem(CLAVE_APARIENCIA) || "{}") };
+    if (a.nombreApp === "ERP PY") a.nombreApp = APP.nombre; // nombre anterior del producto
+    return a;
   } catch {
     return { ...APARIENCIA_DEFECTO };
   }
@@ -71,10 +76,13 @@ const ctx = {
   get usuario() { return estado.usuario; },
   get esAdmin() { return estado.esAdmin; },
   get rol() { return estado.rol; },
+  get portal() { return estado.portal; },
   get roles() { return estado.roles; },
   // permiso: "compras.crear". Sin punto se entiende como permiso general (imprimir siempre está permitido).
   puede(permiso) {
-    if (estado.esAdmin || permiso === "imprimir") return true;
+    if (permiso === "imprimir") return true;
+    if (estado.portal) return false;
+    if (estado.esAdmin) return true;
     return Boolean(estado.permisos[permiso]);
   },
   moduloActivo(id) {
@@ -145,8 +153,92 @@ function pantallaCentrada(html) {
   raiz.innerHTML = `<div class="pantalla-centro"><div class="panel-acceso">${html}</div></div>`;
 }
 
+// Isotipo de Vértice: un vértice (dos trazos que se unen arriba) sobre un cuadrado redondeado.
+export function logoVertice(tam = 34) {
+  return `<svg class="logo-vertice" width="${tam}" height="${tam}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="var(--marca-fondo, #0b2545)"/><path d="M10 13 20 29 30 13" fill="none" stroke="var(--marca-trazo, #2dd4bf)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20" cy="29" r="2.6" fill="#fff"/></svg>`;
+}
+
 function marcaHtml() {
-  return `<div class="logo-grande">${icon("layers")}</div><h1 class="acceso-titulo">${esc(estado.apariencia.nombreApp || APP.nombre)}</h1>`;
+  return `<div class="logo-grande">${logoVertice(54)}</div><h1 class="acceso-titulo">${esc(estado.apariencia.nombreApp || APP.nombre)}</h1>`;
+}
+
+const MODULOS_LANDING = [
+  ["cart", "Compras con aprobaciones", "Pedidos de compra con circuitos de firma por monto y centro de costo, que se convierten en facturas y controlan lo pendiente."],
+  ["receipt", "Ventas y facturación", "Pedidos de venta, facturas con timbrado, notas de crédito y cuentas a cobrar por cliente."],
+  ["wallet", "Tesorería", "Pagos y cobros parciales o totales, retenciones de IVA y renta, y archivos de pago masivo para cada banco."],
+  ["journal", "Contabilidad automática", "Cada confirmación genera su asiento. Diario, mayor, sumas y saldos, resultados y balance."],
+  ["book", "Libros fiscales", "Libro IVA de compras y ventas, resumen de IVA y archivo RG 90 listo para Marangatu."],
+  ["users", "Portal de clientes y proveedores", "Tus proveedores ven sus órdenes, pagos y retenciones y te envían sus facturas; tus clientes consultan su estado de cuenta y hacen pedidos."],
+];
+
+function pantallaLogin() {
+  const local = estado.modo === "local";
+  const g = `<svg class="ico" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>`;
+  const botonIngresar = (id, grande = false) => `<button class="btn ${grande ? "btn-primario btn-grande" : "btn-primario"}" data-ingresar id="${id}">${local ? icon("eye") : g}<span>${local ? "Entrar en modo local" : "Ingresar con Google"}</span></button>`;
+  raiz.innerHTML = `
+    <div class="landing">
+      <header class="landing-barra">
+        <div class="landing-marca">${logoVertice(34)}<span><strong>Vértice</strong> ERP</span></div>
+        <nav class="landing-nav"><a href="#modulos">Módulos</a><a href="#portal">Portal</a><a href="#seguridad">Seguridad</a></nav>
+        ${botonIngresar("btn-login-top")}
+      </header>
+      <section class="landing-hero">
+        <div class="landing-hero-texto">
+          <span class="landing-etiqueta">Hecho para empresas de Paraguay</span>
+          <h1>Compras, ventas, tesorería y contabilidad en un solo sistema</h1>
+          <p>Vértice ERP ordena el circuito completo: del pedido aprobado a la factura, del saldo al pago con su retención, y de cada operación a su asiento y a los libros fiscales.</p>
+          <div class="landing-acciones">${botonIngresar("btn-login", true)}<a class="btn btn-secundario btn-grande" href="#modulos">Ver módulos</a></div>
+          <p class="landing-nota">${local ? "Modo local: los datos quedan sólo en este navegador." : "Acceso para usuarios autorizados por el administrador de tu empresa, y para clientes y proveedores invitados al portal."}</p>
+        </div>
+        <div class="landing-hero-panel" aria-hidden="true">
+          <div class="mock-fila"><span>Pedido de compra OC-00124</span><span class="mock-chip aviso">Nivel 2 de 2</span></div>
+          <div class="mock-fila"><span>Factura 001-001-0004521</span><span class="mock-chip info">Confirmada</span></div>
+          <div class="mock-fila"><span>Orden de pago OP-00087 · ret. IVA</span><span class="mock-chip ok">Pagada</span></div>
+          <div class="mock-fila"><span>Asiento 2026-000312</span><span class="mock-chip">Automático</span></div>
+          <div class="mock-total"><span>Saldo a pagar a proveedores</span><strong>Gs. 48.250.000</strong></div>
+        </div>
+      </section>
+      <section class="landing-seccion" id="modulos">
+        <h2>Módulos</h2>
+        <p class="landing-sub">Cada empresa activa los que usa y define quién puede ver, cargar, aprobar o anular en cada uno.</p>
+        <div class="landing-grilla">${MODULOS_LANDING.map(([ic, t, d]) => `<article class="landing-card"><div class="landing-card-ico">${icon(ic)}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></article>`).join("")}</div>
+      </section>
+      <section class="landing-seccion landing-dos" id="portal">
+        <div><h2>Portal para clientes y proveedores</h2><p class="landing-sub">Invitás a cada cliente o proveedor con su correo. Entra con su cuenta de Google y ve sólo lo suyo.</p></div>
+        <ul class="landing-lista">
+          <li>${icon("check")}<span>Proveedores: órdenes de compra aprobadas para confirmar, facturas con saldo y vencimiento, pagos y comprobantes de retención.</span></li>
+          <li>${icon("check")}<span>Envío de facturas desde el portal con la foto del comprobante, que entran a revisión en Compras.</span></li>
+          <li>${icon("check")}<span>Clientes: facturas, estado de cuenta, cobros y pedidos en línea.</span></li>
+        </ul>
+      </section>
+      <section class="landing-seccion landing-dos" id="seguridad">
+        <div><h2>Seguridad</h2><p class="landing-sub">Los permisos se aplican en el servidor, no sólo en la pantalla.</p></div>
+        <ul class="landing-lista">
+          <li>${icon("shield")}<span>Ingreso con Google y acceso sólo para correos autorizados.</span></li>
+          <li>${icon("shield")}<span>Permisos por módulo y acción, separación de funciones en aprobaciones y auditoría con hora del servidor.</span></li>
+          <li>${icon("shield")}<span>Cada cliente o proveedor ve únicamente sus propios documentos.</span></li>
+        </ul>
+      </section>
+      <footer class="landing-pie">
+        <div class="landing-marca">${logoVertice(26)}<span><strong>Vértice</strong> · sistemas de gestión</span></div>
+        <span>© ${new Date().getFullYear()} Vértice · Asunción, Paraguay · v${esc(APP.version)}</span>
+        <button class="btn btn-fantasma btn-chico" id="btn-cambiar">${icon("settings")}<span>Modo de conexión</span></button>
+      </footer>
+    </div>`;
+  raiz.querySelectorAll("[data-ingresar]").forEach((b) => b.addEventListener("click", async (e) => {
+    const boton = e.currentTarget;
+    boton.disabled = true;
+    try {
+      await estado.auth.ingresar();
+    } catch (err) {
+      toast(err.message || err, "error", 7000);
+      boton.disabled = false;
+    }
+  }));
+  raiz.querySelector("#btn-cambiar").addEventListener("click", () => {
+    localStorage.removeItem(CLAVE_MODO);
+    pantallaSetup();
+  });
 }
 
 function pantallaSetup(error = "") {
@@ -182,32 +274,6 @@ function pantallaSetup(error = "") {
   });
 }
 
-function pantallaLogin() {
-  const local = estado.modo === "local";
-  pantallaCentrada(`
-    ${marcaHtml()}
-    <p class="acceso-texto">Ingresá para trabajar con tus empresas.</p>
-    <button class="btn btn-google btn-bloque" id="btn-login">
-      ${local ? icon("eye") : `<svg class="ico" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>`}
-      <span>${local ? "Entrar en modo local" : "Ingresar con Google"}</span>
-    </button>
-    <p class="acceso-pie">${local ? "Modo local · los datos se guardan en este navegador" : "Acceso restringido a usuarios autorizados"}</p>
-    <button class="btn btn-fantasma btn-chico" id="btn-cambiar">${icon("settings")}<span>Cambiar modo de conexión</span></button>`);
-  raiz.querySelector("#btn-login").addEventListener("click", async (e) => {
-    e.currentTarget.disabled = true;
-    try {
-      await estado.auth.ingresar();
-    } catch (err) {
-      toast(err.message || err, "error", 7000);
-      e.currentTarget.disabled = false;
-    }
-  });
-  raiz.querySelector("#btn-cambiar").addEventListener("click", () => {
-    localStorage.removeItem(CLAVE_MODO);
-    pantallaSetup();
-  });
-}
-
 function pantallaNoAutorizado(detalle = "") {
   pantallaCentrada(`
     ${marcaHtml()}
@@ -220,6 +286,14 @@ function pantallaNoAutorizado(detalle = "") {
 
 // Traduce una operación sobre una ruta de Firestore al permiso de módulo que exige.
 function permisoParaRuta(accion, ruta) {
+  if (estado.portal) {
+    const col = ruta.match(/^empresas\/[^/]+\/([^/]+)$/)?.[1];
+    if (col === "auditoria") return true;
+    const prov = estado.portal.rol === "portalProveedor";
+    if (accion === "crear") return col === "adjuntosPortal" || (prov ? col === "facturasCompra" : col === "pedidosVenta");
+    if (accion === "editar") return prov && col === "pedidosCompra";
+    return false;
+  }
   if (estado.esAdmin) return true;
   if (/^(config|usuarios)(\/|$)/.test(ruta) || ruta === "empresas") return ctx.puede("sistema.configurar");
   if (/^imagenes(\/|$)/.test(ruta)) return ctx.puede("sistema.configurar") || ctx.puede("maestros.editar");
@@ -242,6 +316,16 @@ async function cargarSesion() {
   const email = String(estado.usuario.email || "").toLowerCase();
   if (estado.modo === "local") {
     estado.rol = "admin";
+    try {
+      const p = JSON.parse(localStorage.getItem(CLAVE_PORTAL_LOCAL) || "null");
+      if (p && esRolPortal(p.rol) && p.terceroId) {
+        estado.portal = { rol: p.rol, terceroId: p.terceroId };
+        estado.rol = p.rol;
+        estado.ficha = { rol: p.rol, empresas: [p.empresaId], terceroId: p.terceroId };
+      }
+    } catch {
+      /* sin simulación de portal */
+    }
   } else {
     try {
       estado.ficha = await db.leerDoc(`usuarios/${email}`);
@@ -251,6 +335,7 @@ async function cargarSesion() {
     if (estado.ficha) {
       if (estado.ficha.activo === false) return pantallaNoAutorizado("Tu acceso está desactivado.");
       estado.rol = estado.ficha.rol || "consulta";
+      if (esRolPortal(estado.rol)) estado.portal = { rol: estado.rol, terceroId: estado.ficha.terceroId || "" };
       db.escribirDoc(`usuarios/${email}`, { ultimoIngreso: new Date().toISOString(), nombre: estado.usuario.nombre || "" }).catch(() => {});
     } else {
       // Sin ficha: sólo entra el administrador fijo de las reglas (único que puede leer config/sistema).
@@ -262,6 +347,7 @@ async function cargarSesion() {
       }
     }
   }
+  if (estado.portal) return cargarPortal();
   try {
     const roles = await db.leerDoc("config/roles");
     if (roles?.roles) for (const [k, v] of Object.entries(roles.roles)) estado.roles[k] = { ...(estado.roles[k] || {}), ...v };
@@ -297,6 +383,29 @@ async function cargarSesion() {
   enrutar();
 }
 
+async function cargarPortal() {
+  estado.esAdmin = false;
+  estado.permisos = {};
+  db.setPermisos(permisoParaRuta);
+  db.setAuditoria(() => true);
+  try {
+    const ids = (estado.ficha?.empresas || []).filter((x) => x && x !== "*").slice(0, 1);
+    estado.empresas = (await Promise.all(ids.map((id) => db.obtener("empresas", id).catch(() => null)))).filter(Boolean);
+    estado.empresa = estado.empresas[0] || null;
+  } catch {
+    estado.empresa = null;
+  }
+  if (!estado.empresa || !estado.portal.terceroId) return pantallaNoAutorizado("Tu acceso al portal no está completo. Pedile a la empresa que te vuelva a invitar.");
+  const { default: vista } = await import("./vistas/portal.js");
+  await vista.render(raiz, {
+    ...ctx_getters(),
+    portal: estado.portal,
+    modoLocal: estado.modo === "local",
+    salirSimulacion: () => { localStorage.removeItem(CLAVE_PORTAL_LOCAL); location.reload(); },
+    logo: logoVertice,
+  });
+}
+
 function rutaPermitida(nombre) {
   const r = RUTAS[nombre];
   if (!r) return false;
@@ -324,6 +433,8 @@ function pintarMenu() {
 }
 
 async function actualizarPendientes() {
+  const punto = document.querySelector("[data-avisos]");
+  if (punto && estado.empresa) contarAvisos().then((l) => { punto.textContent = l.length ? String(l.length) : ""; }).catch(() => {});
   const marca = document.querySelector("[data-pendientes]");
   if (!marca || !estado.empresa) return;
   try {
@@ -342,8 +453,8 @@ function pintarShell() {
     <div class="app">
       <aside class="sidebar" id="sidebar">
         <div class="marca">
-          <div class="marca-logo">${icon("layers")}</div>
-          <div class="marca-textos"><span class="marca-nombre">${esc(estado.apariencia.nombreApp || APP.nombre)}</span><span class="marca-sub">ERP · Paraguay</span></div>
+          <div class="marca-logo">${logoVertice(34)}</div>
+          <div class="marca-textos"><span class="marca-nombre">${esc(estado.apariencia.nombreApp || APP.nombre)}</span><span class="marca-sub">Gestión empresarial · Paraguay</span></div>
         </div>
         <nav class="nav"></nav>
         <div class="sidebar-pie">
@@ -365,6 +476,11 @@ function pintarShell() {
             <button class="btn-icon" id="per-sig" title="Mes siguiente">›</button>
           </div>
           <div class="topbar-espacio"></div>
+          <button class="buscador-global" id="btn-buscar" title="Buscar pantallas (Ctrl+K)">${icon("search")}<span>Buscar…</span><kbd>Ctrl K</kbd></button>
+          <div class="notificaciones">
+            <button class="btn-icon" id="btn-avisos" title="Avisos">${icon("bell")}<span class="punto-avisos" data-avisos></span></button>
+            <div class="avisos-menu" id="menu-avisos"><div class="avisos-titulo">Avisos</div><div data-lista-avisos>${cargando()}</div></div>
+          </div>
           <button class="btn-icon" id="btn-imprimir" title="Imprimir esta pantalla">${icon("printer")}</button>
           <button class="btn-icon" id="btn-tema" title="Cambiar tema">${icon(document.documentElement.dataset.tema === "oscuro" ? "sun" : "moon")}</button>
           <div class="usuario" id="usuario">
@@ -421,6 +537,91 @@ function pintarShell() {
   raiz.querySelector("#btn-salir").addEventListener("click", async () => {
     if (await confirmar("¿Cerrar la sesión?", { textoOk: "Cerrar sesión" })) estado.auth.salir();
   });
+  const avisos = raiz.querySelector("#menu-avisos");
+  raiz.querySelector("#btn-avisos").addEventListener("click", (e) => {
+    e.stopPropagation();
+    avisos.classList.toggle("visible");
+    if (avisos.classList.contains("visible")) pintarAvisos();
+  });
+  avisos.addEventListener("click", (e) => e.stopPropagation());
+  document.addEventListener("click", () => avisos.classList.remove("visible"));
+  raiz.querySelector("#btn-buscar").addEventListener("click", abrirBuscador);
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && document.getElementById("btn-buscar")) {
+      e.preventDefault();
+      abrirBuscador();
+    }
+  });
+}
+
+// Avisos: aprobaciones pendientes y lo que llegó por el portal (facturas de proveedores, pedidos web).
+async function contarAvisos() {
+  const lista = [];
+  if (!estado.empresa) return lista;
+  try {
+    const { pendientesDeUsuario } = await import("./erp/aprobaciones.js");
+    const n = (await pendientesDeUsuario(ctx_getters())).length;
+    if (n) lista.push({ icono: "check2", texto: `${n} documento${n === 1 ? "" : "s"} esperando tu aprobación`, ruta: "aprobaciones" });
+  } catch { /* sin aprobaciones */ }
+  const ruta = (c) => `empresas/${estado.empresa.id}/${c}`;
+  if (ctx.puede("compras.ver") && ctx.moduloActivo("compras")) {
+    try {
+      const n = (await db.listar(ruta("facturasCompra"), { donde: [["estado", "==", "recibida"]] })).length;
+      if (n) lista.push({ icono: "cart", texto: `${n} factura${n === 1 ? "" : "s"} de proveedores recibida${n === 1 ? "" : "s"} por el portal`, ruta: "facturasCompra" });
+    } catch { /* sin acceso */ }
+  }
+  if (ctx.puede("ventas.ver") && ctx.moduloActivo("ventas")) {
+    try {
+      const n = (await db.listar(ruta("pedidosVenta"), { donde: [["estado", "==", "solicitado"]] })).length;
+      if (n) lista.push({ icono: "receipt", texto: `${n} pedido${n === 1 ? "" : "s"} web de clientes`, ruta: "pedidosVenta" });
+    } catch { /* sin acceso */ }
+  }
+  return lista;
+}
+
+async function pintarAvisos() {
+  const cont = document.querySelector("[data-lista-avisos]");
+  if (!cont) return;
+  const lista = await contarAvisos();
+  cont.innerHTML = lista.length
+    ? lista.map((a) => `<a class="aviso-item" href="#/${esc(a.ruta)}">${icon(a.icono)}<span>${esc(a.texto)}</span></a>`).join("")
+    : `<p class="avisos-vacio">No tenés avisos pendientes.</p>`;
+  cont.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => document.getElementById("menu-avisos")?.classList.remove("visible")));
+}
+
+function abrirBuscador() {
+  if (document.querySelector(".paleta")) return;
+  const opcionesRutas = MENU.flatMap((g) => g.rutas.filter(rutaPermitida).map((r) => ({ ruta: r, titulo: RUTAS[r].titulo, grupo: g.grupo, icono: RUTAS[r].icono })));
+  const capa = document.createElement("div");
+  capa.className = "paleta-capa";
+  capa.innerHTML = `<div class="paleta" role="dialog" aria-label="Buscar pantallas"><div class="paleta-entrada">${icon("search")}<input type="search" placeholder="¿Adónde querés ir? Ej.: pagos, IVA, proveedores" aria-label="Buscar"></div><div class="paleta-lista"></div></div>`;
+  document.body.appendChild(capa);
+  const input = capa.querySelector("input");
+  const listaEl = capa.querySelector(".paleta-lista");
+  let sel = 0;
+  let actuales = [];
+  const norm = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const cerrar = () => capa.remove();
+  const ir = (o) => { if (o) { cerrar(); ctx.navegar(o.ruta); } };
+  const pintar = () => {
+    const q = norm(input.value.trim());
+    actuales = opcionesRutas.filter((o) => !q || norm(`${o.titulo} ${o.grupo}`).includes(q)).slice(0, 12);
+    sel = Math.min(sel, Math.max(0, actuales.length - 1));
+    listaEl.innerHTML = actuales.length
+      ? actuales.map((o, i) => `<button class="paleta-item ${i === sel ? "activo" : ""}" data-i="${i}">${icon(o.icono)}<span>${esc(o.titulo)}</span><small>${esc(o.grupo)}</small></button>`).join("")
+      : `<p class="avisos-vacio">Sin resultados.</p>`;
+    listaEl.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => ir(actuales[Number(b.dataset.i)])));
+  };
+  input.addEventListener("input", () => { sel = 0; pintar(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { sel = Math.min(sel + 1, actuales.length - 1); pintar(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); pintar(); e.preventDefault(); }
+    else if (e.key === "Enter") ir(actuales[sel]);
+    else if (e.key === "Escape") cerrar();
+  });
+  capa.addEventListener("mousedown", (e) => { if (e.target === capa) cerrar(); });
+  pintar();
+  input.focus();
 }
 
 function pintarSelectorEmpresa() {
@@ -479,6 +680,7 @@ function ctx_getters() {
     usuario: estado.usuario,
     esAdmin: estado.esAdmin,
     rol: estado.rol,
+    portal: estado.portal,
     puede: ctx.puede,
     moduloActivo: ctx.moduloActivo,
     rutaEmpresa: ctx.rutaEmpresa,

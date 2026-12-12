@@ -93,20 +93,21 @@ export function periodoDeFecha(fechaISO) {
 export function fmtFecha(fechaISO) {
   if (!fechaISO) return "";
   const [a, m, d] = String(fechaISO).slice(0, 10).split("-");
-  return d ? `${d}/${m}/${a}` : String(fechaISO);
+  // Se escapa: el resultado suele ir directo a HTML y el dato puede venir alterado.
+  return esc(d ? `${d}/${m}/${a}` : String(fechaISO));
 }
 
 export function fmtFechaHora(iso) {
   if (!iso) return "";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso);
+  if (Number.isNaN(d.getTime())) return esc(String(iso));
   return d.toLocaleString("es-PY", { dateStyle: "short", timeStyle: "short" });
 }
 
 export function fmtPeriodo(periodo) {
   if (!periodo) return "";
-  const [a, m] = periodo.split("-");
-  return `${MESES[Number(m) - 1] ?? m} ${a}`;
+  const [a, m] = String(periodo).split("-");
+  return esc(`${MESES[Number(m) - 1] ?? m} ${a ?? ""}`.trim());
 }
 
 export function sumarMeses(periodo, n) {
