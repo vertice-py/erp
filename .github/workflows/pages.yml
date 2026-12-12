@@ -1,0 +1,73 @@
+# Publica el sitio en GitHub Pages con los DOS ambientes:
+#   rama main    → raíz del sitio      (producción)  https://vertice-py.github.io/<repo>/
+#   rama sandbox → carpeta /sandbox/   (sandbox)     https://vertice-py.github.io/<repo>/sandbox/
+# Requisito único: Settings → Pages → Source = "GitHub Actions".
+# Las herramientas (puente SIFEN, generadores, pruebas), la documentación y los archivos de configuración del
+# repositorio NO se publican: quedan sólo en el repositorio.
+name: Publicar sitio (producción + sandbox)
+
+on:
+  push:
+    branches: [main, sandbox]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  construir:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Producción (rama main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: prd
+
+      - name: Sandbox (rama sandbox, si existe)
+        id: sb
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: sandbox
+          path: sb
+
+      - name: Armar el sitio
+        run: |
+          EXCLUIR=(--exclude '.git' --exclude '.github/' --exclude 'herramientas/' --exclude 'sandbox/' \
+                   --exclude '*.md' --exclude 'firestore.rules' --exclude 'firebase.json' --exclude '.firebaserc' \
+                   --exclude '.gitignore' --exclude 'node_modules/')
+          mkdir -p site
+          rsync -a "${EXCLUIR[@]}" prd/ site/
+          if [ "${{ steps.sb.outcome }}" = "success" ] && [ -f sb/index.html ]; then
+            mkdir -p site/sandbox
+            rsync -a "${EXCLUIR[@]}" sb/ site/sandbox/
+            echo "Sandbox publicado en /sandbox/"
+          else
+            echo "No hay rama sandbox: se publica sólo producción."
+          fi
+          touch site/.nojekyll
+          test -f site/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publicar:
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - id: despliegue
+        uses: actions/deploy-pages@v4

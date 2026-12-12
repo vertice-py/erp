@@ -1,0 +1,70 @@
+# Promueve el sandbox a producción: une la rama "sandbox" en "main" y vuelve a publicar el sitio.
+# Se ejecuta a mano (Actions → "Promover sandbox a producción" → Run workflow) por alguien con permiso de
+# escritura en el repositorio. El sistema nunca guarda claves de GitHub: la aprobación es de quien lo corre.
+# Los cambios nuevos se hacen SIEMPRE en la rama sandbox; producción (main) sólo recibe lo promovido.
+name: Promover sandbox a producción
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmacion:
+        description: 'Escribí PROMOVER para confirmar'
+        required: true
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promover
+  cancel-in-progress: false
+
+jobs:
+  promover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirmación
+        if: ${{ github.event.inputs.confirmacion != 'PROMOVER' }}
+        run: |
+          echo "Falta escribir PROMOVER en la confirmación."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Controlar sintaxis del sandbox
+        run: |
+          git fetch origin sandbox
+          git worktree add ../sb origin/sandbox
+          test -f ../sb/index.html || { echo "La rama sandbox no tiene index.html"; exit 1; }
+          find ../sb \( -name '*.js' -o -name '*.mjs' \) -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
+
+      - name: Unir sandbox en main
+        run: |
+          VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('../sb/version.json','utf8')).version)")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge-base --is-ancestor origin/sandbox HEAD; then
+            echo "Producción ya contiene todo lo del sandbox (v${VERSION})."
+            exit 0
+          fi
+          if ! git merge --no-ff origin/sandbox -m "Promover sandbox a producción v${VERSION}"; then
+            git merge --abort || true
+            echo "::error::Hay conflictos entre sandbox y main. Resolvelos en la rama sandbox y volvé a promover."
+            exit 1
+          fi
+          git push origin main
+
+  publicar:
+    needs: promover
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
