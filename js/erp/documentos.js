@@ -214,7 +214,13 @@ export async function confirmarFactura(ctx, tipo, doc) {
   if (ctx.params.controlStock && ctx.moduloActivo("inventario")) ops.push(...(await opsStock(ctx, tipo, { ...doc, ...cambios })));
   ops.unshift({ ruta, id: doc.id, doc: cambios });
   await ctx.db.escribirVarios(ops);
+  emitir(ctx, `${tipo}.emitida`, { ...doc, ...cambios, tipo });
   return cambios;
+}
+
+// Avisa a las integraciones (webhooks) sin demorar ni frenar la operación.
+function emitir(ctx, evento, datos) {
+  import("../plataforma/integraciones.js").then((m) => m.emitirEvento(ctx, evento, datos)).catch(() => {});
 }
 
 function atenderPedido(pedido, lineasFactura, signo) {
@@ -268,6 +274,7 @@ export async function anular(ctx, tipo, doc, motivo) {
     for (const m of movs) ops.push({ ruta: ctx.rutaEmpresa("movimientosStock"), id: m.id, doc: { anulado: true, cantidad: 0, cantidadOriginal: m.cantidad } });
   }
   await ctx.db.escribirVarios(ops);
+  if (confirmada) emitir(ctx, "documento.anulado", { ...doc, tipo, estado: "anulado", motivoAnulacion: motivo || "" });
 }
 
 // Prepara (sin guardar) el documento destino a partir de un pedido o de una factura (para la NC).

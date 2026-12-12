@@ -135,7 +135,41 @@ export async function confirmarMovimiento(ctx, tipo, mov, { loteId = "" } = {}) 
   }
   ops.unshift({ ruta: ctx.rutaEmpresa(def.coleccion), id: mov.id, doc: cambios });
   await ctx.db.escribirVarios(ops);
+  // Integraciones (webhooks): en segundo plano, nunca frena el pago o el cobro.
+  import("../plataforma/integraciones.js").then((m) => m.emitirEvento(ctx, `${tipo}.confirmado`, { ...mov, ...cambios, tipo })).catch(() => {});
   return cambios;
+}
+
+/**
+ * Cheque rechazado (signo 1): la deuda revive, así que el saldo de las facturas que canceló el pago o
+ * cobro de origen vuelve a subir en proporción al monto del cheque. Re-presentado (signo -1): se revierte
+ * exactamente lo que se reabrió (cheque.saldoReabierto). Devuelve { ops, detalle } para el mismo lote.
+ */
+export async function opsSaldoPorCheque(ctx, cheque, signo = 1) {
+  const tipo = cheque.origen?.tipo;
+  if (!["pago", "cobro"].includes(tipo) || !cheque.origen?.id) return { ops: [], detalle: [] };
+  const def = tipoMov(tipo);
+  let detalle;
+  if (signo > 0) {
+    const mov = await ctx.db.obtener(ctx.rutaEmpresa(def.coleccion), cheque.origen.id);
+    if (!mov || mov.estado !== "emitido") return { ops: [], detalle: [] };
+    const apl = (mov.aplicaciones || []).filter((a) => Number(a.importe) > 0);
+    const bruto = apl.reduce((s, a) => s + Number(a.importe), 0);
+    const ret = apl.reduce((s, a) => s + (Number(a.retIva) || 0) + (Number(a.retRenta) || 0), 0);
+    const neto = bruto - ret > 0 ? bruto - ret : bruto;
+    if (!(neto > 0)) return { ops: [], detalle: [] };
+    const ratio = Math.min(1, (Number(cheque.monto) || 0) / neto);
+    const dec = decimalesMoneda(mov.moneda);
+    detalle = apl.map((a) => ({ docId: a.docId, numero: a.numero, importe: redondear(Number(a.importe) * ratio, dec) })).filter((d) => d.importe > 0);
+  } else detalle = cheque.saldoReabierto || [];
+  const ops = [];
+  for (const d of detalle) {
+    const f = await ctx.db.obtener(ctx.rutaEmpresa(def.docs), d.docId);
+    if (!f || f.estado === "anulado") continue;
+    const saldo = Math.min(Number(f.total) || 0, Math.max(0, redondear((Number(f.saldo) || 0) + signo * d.importe, decimalesMoneda(f.moneda))));
+    ops.push({ ruta: ctx.rutaEmpresa(def.docs), id: f.id, doc: { saldo, estado: saldo <= 0 ? "pagado" : saldo >= Number(f.total) ? "emitido" : "pagadoParcial" } });
+  }
+  return { ops, detalle: signo > 0 ? detalle : [] };
 }
 
 export async function anularMovimiento(ctx, tipo, mov, motivo = "") {

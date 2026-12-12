@@ -1,7 +1,7 @@
 // Libros fiscales a partir de las facturas confirmadas: Libro IVA compras y ventas, resumen de
 // IVA del periodo y el archivo RG 90 para Marangatu (mismo formato que Contable PY).
 import { TIPOS_DOC } from "../config.js";
-import { fmtFecha, redondear } from "../utils.js";
+import { fmtFecha, redondear, separarRuc } from "../utils.js";
 
 export const COLUMNAS_RG90 = [
   { campo: "tipoRegistro", titulo: "Tipo de registro" },
@@ -48,8 +48,10 @@ export async function libroIVA(ctx, lado, periodo) {
         gravado10: s * gs(t.gravado10, d), iva10: s * gs(t.iva10, d), gravado5: s * gs(t.gravado5, d), iva5: s * gs(t.iva5, d), exenta: s * gs(t.exenta, d), total: s * gs(t.total, d),
         imputaIVA: d.imputaIVA !== false, imputaIRE: d.imputaIRE !== false, imputaIRP: Boolean(d.imputaIRP), noImputa: Boolean(d.noImputa),
         asociado: d.origen?.tipo?.startsWith("factura") ? { numero: d.origen.numero, timbrado: d.origen.timbrado || "" } : null,
+        origen: "factura",
       };
     })
+    .concat(lado === "compra" ? await comprasDeCajaChica(ctx, periodo) : [])
     .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.numero).localeCompare(String(b.numero)));
 }
 
@@ -104,4 +106,37 @@ export function validarRG90(r) {
 export function nombreArchivoRG90(plantilla, empresa, periodo) {
   const [a, m] = periodo.split("-");
   return String(plantilla || "{RUC}_REG_{MM}{AAAA}_V0001").replace("{RUC}", empresa?.ruc || "").replace("{MM}", m).replace("{AAAA}", a);
+}
+// Facturas pagadas con caja chica (rendiciones ya repuestas): su IVA es crédito fiscal y van al libro de
+// compras, a la RG 90 y a la liquidación (F120), marcadas con origen "cajaChica".
+export async function comprasDeCajaChica(ctx, periodo) {
+  let rendiciones = [];
+  try {
+    rendiciones = await ctx.db.listar(ctx.rutaEmpresa("rendicionesCaja"));
+  } catch {
+    return [];
+  }
+  const def = TIPOS_DOC.facturaCompra || {};
+  const filas = [];
+  for (const r of rendiciones) {
+    if (r.estado !== "repuesta" || r.eliminado) continue;
+    (r.comprobantes || []).forEach((c, i) => {
+      const fecha = c.fecha || r.fecha;
+      if (c.tipo !== "factura" || String(fecha || "").slice(0, 7) !== periodo) return;
+      const monto = redondear(Number(c.monto) || 0, 0);
+      const tasa = Number(c.tasa) || 0;
+      const iva = tasa ? redondear(Number(c.iva) || (monto * tasa) / (100 + tasa), 0) : 0;
+      const { ruc, dv } = separarRuc(String(c.ruc || ""));
+      filas.push({
+        id: `${r.id}#${i}`, tipo: "facturaCompra", tipoNombre: `${def.nombre || "Factura de compra"} (caja chica)`, codigoSet: def.codigoSet, signo: 1,
+        fecha, numero: c.numero || "", timbrado: c.timbrado || "", condicion: "contado",
+        ruc: ruc || "", dv: ruc ? dv : "", tipoIdentificacion: "11", razonSocial: c.proveedor || "", moneda: "PYG",
+        gravado10: tasa === 10 ? monto : 0, iva10: tasa === 10 ? iva : 0, gravado5: tasa === 5 ? monto : 0, iva5: tasa === 5 ? iva : 0,
+        exenta: tasa ? 0 : monto, total: monto,
+        imputaIVA: true, imputaIRE: true, imputaIRP: false, noImputa: false, asociado: null,
+        origen: "cajaChica", rendicionId: r.id,
+      });
+    });
+  }
+  return filas;
 }
