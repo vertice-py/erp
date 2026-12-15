@@ -17,8 +17,7 @@ export const TIPOS_INTEGRACION = {
     campos: [
       { id: "modelo", etiqueta: "Modelo", tipo: "texto", defecto: "gemini-3.5-flash", ayuda: "Nombre del modelo de Gemini. Recomendado: gemini-3.5-flash (o gemini-3.5-flash-lite, más económico). Los 2.x ya no están disponibles para proyectos nuevos." },
       { id: "instrucciones", etiqueta: "Instrucciones para el asistente", tipo: "area", defecto: "Sos el asistente de Vértice ERP para empresas de Paraguay. Respondé en español rioplatense, claro y breve. Si no sabés algo con certeza, decilo." },
-      { id: "appCheckTipo", etiqueta: "App Check (protección contra abuso)", tipo: "seleccion", opciones: ["recaptchaEnterprise", "recaptchaV3", "ninguno"], defecto: "recaptchaEnterprise", ayuda: "Firebase exige App Check para usar Gemini (AI Logic). Dejá «recaptchaEnterprise»: el sistema ya trae la clave de sitio de cada ambiente. «ninguno» sólo sirve si alguien desactiva App Check en la consola." },
-      { id: "appCheckClave", etiqueta: "Clave de sitio de reCAPTCHA (pública)", tipo: "texto", defecto: "", ayuda: "Es la clave de SITIO (pública), no la secreta. Vacío = la clave ya configurada para este ambiente (producción o sandbox)." },
+      { id: "appCheckTipo", etiqueta: "App Check (protección contra abuso)", tipo: "seleccion", opciones: ["recaptchaEnterprise", "ninguno"], defecto: "recaptchaEnterprise", ayuda: "Firebase exige App Check para usar Gemini (AI Logic). Dejá «recaptchaEnterprise»: el sistema ya trae la clave de sitio de cada ambiente. «ninguno» sólo sirve si alguien desactiva App Check en la consola." },
     ],
   },
   googleMaps: {
@@ -327,13 +326,9 @@ let appCheckIniciado = false;
 // ambiente salvo que el administrador cargue otra en la integración.
 async function iniciarAppCheck(app, cfg) {
   if (appCheckIniciado || cfg.appCheckTipo === "ninguno") return;
-  if (cfg.appCheckTipo === "recaptchaV3" && cfg.appCheckClave) {
-    const ac = await import(`${FIREBASE_SDK}/firebase-app-check.js`);
-    ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(cfg.appCheckClave), isTokenAutoRefreshEnabled: true });
-  } else {
-    // reCAPTCHA Enterprise: la clave del campo o, si está vacío, la del ambiente (js/entorno.js).
-    await asegurarAppCheck(FIREBASE_SDK, app, cfg.appCheckClave || recaptchaEnterpriseKey, { local: HOST_LOCAL });
-  }
+  // Siempre reCAPTCHA Enterprise con la clave registrada para este ambiente (js/entorno.js). Una clave cargada
+  // a mano en la integración (de otro proyecto o de reCAPTCHA v3) hacía fallar App Check, así que ya no se usa.
+  await asegurarAppCheck(FIREBASE_SDK, app, recaptchaEnterpriseKey, { local: HOST_LOCAL });
   appCheckIniciado = true;
 }
 
@@ -356,7 +351,7 @@ export function explicarErrorGemini(e) {
   const t = String(e?.message || e || "").replace(/https?:\/\/\S+/g, "");
   if (e?.codigo) return t;
   if (e?.codigo === "app-check") return t;
-  if (esErrorAppCheck(e)) return "Firebase rechazó el control App Check: recargá la página; si sigue, revisá la clave de sitio de reCAPTCHA (Plataforma → Integraciones → Gemini) y App Check en la consola de Firebase.";
+  if (esErrorAppCheck(e)) return "Firebase rechazó el control App Check: recargá la página; si sigue, revisá App Check en la consola de Firebase.";
   if (/no longer available|is not found|not supported for generateContent|\[404/i.test(t)) return "El modelo de Gemini configurado ya no está disponible: en Plataforma → Integraciones → Gemini poné gemini-3.5-flash.";
   if (/api-not-enabled|not been used|SERVICE_DISABLED|PERMISSION_DENIED|\[403|terms of service/i.test(t)) return "Pendiente de habilitar en Firebase AI Logic: el dueño del proyecto tiene que entrar a la consola de Firebase → AI Logic → Comenzar, aceptar las condiciones de Google y elegir «Gemini Developer API».";
   if (/quota|429|RESOURCE_EXHAUSTED/i.test(t)) return "Se agotó la cuota gratuita de Gemini por ahora. Probá más tarde.";
