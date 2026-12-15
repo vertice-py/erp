@@ -334,12 +334,16 @@ async function iniciarAppCheck(app, cfg) {
 
 // Cuánto se espera una respuesta antes de cortar (el plan gratuito a veces deja la consulta colgada).
 const ESPERA_GEMINI_MS = 40000;
+// Si hay modelo de respaldo, al principal se le da menos tiempo; y si falla, se lo saltea un rato.
+const ESPERA_PRINCIPAL_MS = 12000;
+const PAUSA_PRINCIPAL_MS = 10 * 60 * 1000;
+const saturadoHasta = new Map();
 // Saturación, cupo agotado o demora: se reintenta con el modelo rápido en vez de mostrar el error.
 const esSaturacion = (e) => /\b(429|503|500)\b|overloaded|RESOURCE_EXHAUSTED|UNAVAILABLE|quota|exceeded|timed? ?out|tard[oó]|abort/i.test(String(e?.message || e || ""));
 
-function conLimite(promesa) {
+function conLimite(promesa, ms = ESPERA_GEMINI_MS) {
   let t;
-  const limite = new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error("Gemini tardó demasiado en responder (timeout)."), { codigo: "demora" })), ESPERA_GEMINI_MS); });
+  const limite = new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error("Gemini tardó demasiado en responder (timeout)."), { codigo: "demora" })), ms); });
   return Promise.race([promesa, limite]).finally(() => clearTimeout(t));
 }
 
@@ -360,19 +364,32 @@ export async function modeloGemini(ctx) {
   const instancia = ai.getAI(ctx.fb.app, { backend: new ai.GoogleAIBackend() });
   const systemInstruction = [cfg.instrucciones, LIMITE_TEMA].filter(Boolean).join("\n\n");
   const nombres = [...new Set([modeloGeminiVigente(cfg.modelo), MODELO_GEMINI_RAPIDO])];
-  const modelos = nombres.map((n) => ({ nombre: n, m: ai.getGenerativeModel(instancia, { model: n, systemInstruction }, { timeout: ESPERA_GEMINI_MS }) }));
+  const todos = nombres.map((n, i) => {
+    const ms = i < nombres.length - 1 ? ESPERA_PRINCIPAL_MS : ESPERA_GEMINI_MS;
+    return { nombre: n, ms, m: ai.getGenerativeModel(instancia, { model: n, systemInstruction }, { timeout: ms }) };
+  });
+  // Los modelos a probar ahora: se saltea el que falló hace poco (si queda alguno después).
+  const modelos = {
+    [Symbol.iterator]() {
+      const ahora = Date.now();
+      const vivos = todos.filter((x, i) => i === todos.length - 1 || (saturadoHasta.get(x.nombre) || 0) < ahora);
+      return vivos[Symbol.iterator]();
+    },
+  };
+  const marcar = (nombre) => { if (nombre !== todos[todos.length - 1].nombre) saturadoHasta.set(nombre, Date.now() + PAUSA_PRINCIPAL_MS); };
   const envoltorio = {
     ultimoModelo: null,
     async generateContent(partes) {
       let error;
-      for (const { nombre, m } of modelos) {
+      for (const { nombre, m, ms } of modelos) {
         try {
-          const r = await conLimite(m.generateContent(partes));
+          const r = await conLimite(m.generateContent(partes), ms);
           envoltorio.ultimoModelo = nombre;
           return r;
         } catch (e) {
           error = e;
           if (!esSaturacion(e)) throw e;
+          marcar(nombre);
           console.warn(`[Gemini] ${nombre} no respondió, se prueba el siguiente:`, e?.message || e);
         }
       }
@@ -383,15 +400,16 @@ export async function modeloGemini(ctx) {
       return {
         async sendMessage(texto) {
           let error;
-          for (const { nombre, m } of modelos) {
+          for (const { nombre, m, ms } of modelos) {
             try {
-              const r = await conLimite(m.startChat({ history: historial.slice() }).sendMessage(texto));
+              const r = await conLimite(m.startChat({ history: historial.slice() }).sendMessage(texto), ms);
               historial.push({ role: "user", parts: [{ text: texto }] }, { role: "model", parts: [{ text: r.response.text() }] });
               envoltorio.ultimoModelo = nombre;
               return r;
             } catch (e) {
               error = e;
               if (!esSaturacion(e)) throw e;
+              marcar(nombre);
               console.warn(`[Gemini] ${nombre} no respondió, se prueba el siguiente:`, e?.message || e);
             }
           }
