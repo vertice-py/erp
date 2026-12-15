@@ -505,9 +505,12 @@ async function probarIntegracion(ctx, i) {
     toast(r.ok ? `Respondió ${r.estado}: OK.` : `Falló (${r.estado || "sin respuesta"}): ${r.mensaje}`, r.ok ? "ok" : "error", 8000);
   } else if (i.tipo === "gemini") {
     try {
+      toast("Probando Gemini…", "info", 4000);
+      const inicio = Date.now();
       const m = await integ.modeloGemini(ctx);
-      const r = await m.generateContent("Respondé sólo: «Gemini conectado con Vértice ERP».");
-      toast(r.response.text().slice(0, 140), "ok", 7000);
+      const r = await m.generateContent("Prueba de conexión del ERP: en una sola línea, ¿qué tasas de IVA hay en Paraguay?");
+      const seg = ((Date.now() - inicio) / 1000).toFixed(1);
+      toast(`Gemini conectado (${m.ultimoModelo}, ${seg} s): ${r.response.text().slice(0, 120)}`, "ok", 9000);
     } catch (e) {
       toast(integ.explicarErrorGemini(e), "error", 9000);
     }

@@ -8,16 +8,16 @@ import { asegurarAppCheck, esErrorAppCheck } from "./appcheck.js";
 import { uid } from "../utils.js";
 
 // Google retiró los modelos 1.x y 2.x para proyectos nuevos: si quedó guardado uno de ésos se usa el vigente.
-export const modeloGeminiVigente = (m) => (!m || /^gemini-[12][.-]/.test(String(m).trim()) ? "gemini-3.5-flash" : String(m).trim());
+export const MODELO_GEMINI_RAPIDO = "gemini-3.5-flash-lite";
+export const modeloGeminiVigente = (m) => (!m || /^gemini-[12][.-]/.test(String(m).trim()) ? MODELO_GEMINI_RAPIDO : String(m).trim());
 
 export const TIPOS_INTEGRACION = {
   gemini: {
     nombre: "Gemini (IA)", icono: "sparkles", unica: true,
     descripcion: "Asistente para cruzar ideas, leer comprobantes (foto o PDF) y redactar descripciones. Usa Firebase AI Logic: no hay ninguna clave en el navegador.",
     campos: [
-      { id: "modelo", etiqueta: "Modelo", tipo: "texto", defecto: "gemini-3.5-flash", ayuda: "Nombre del modelo de Gemini. Recomendado: gemini-3.5-flash (o gemini-3.5-flash-lite, más económico). Los 2.x ya no están disponibles para proyectos nuevos." },
+      { id: "modelo", etiqueta: "Modelo", tipo: "texto", defecto: "gemini-3.5-flash-lite", ayuda: "Nombre del modelo de Gemini. Recomendado: gemini-3.5-flash-lite (rápido y con más cupo gratuito). gemini-3.5-flash razona mejor pero es más lento y en el plan gratuito suele estar saturado: si no responde, el sistema usa flash-lite automáticamente." },
       { id: "instrucciones", etiqueta: "Instrucciones para el asistente", tipo: "area", defecto: "Sos el asistente de Vértice ERP para empresas de Paraguay. Respondé en español rioplatense, claro y breve. Si no sabés algo con certeza, decilo." },
-      { id: "appCheckTipo", etiqueta: "App Check (protección contra abuso)", tipo: "seleccion", opciones: ["recaptchaEnterprise", "ninguno"], defecto: "recaptchaEnterprise", ayuda: "Firebase exige App Check para usar Gemini (AI Logic). Dejá «recaptchaEnterprise»: el sistema ya trae la clave de sitio de cada ambiente. «ninguno» sólo sirve si alguien desactiva App Check en la consola." },
     ],
   },
   googleMaps: {
@@ -325,13 +325,29 @@ let appCheckIniciado = false;
 // App Check: Firebase lo exige para AI Logic. Se inicia (una vez) antes de usar la IA, con la clave del
 // ambiente salvo que el administrador cargue otra en la integración.
 async function iniciarAppCheck(app, cfg) {
-  if (appCheckIniciado || cfg.appCheckTipo === "ninguno") return;
+  if (appCheckIniciado) return;
   // Siempre reCAPTCHA Enterprise con la clave registrada para este ambiente (js/entorno.js). Una clave cargada
   // a mano en la integración (de otro proyecto o de reCAPTCHA v3) hacía fallar App Check, así que ya no se usa.
   await asegurarAppCheck(FIREBASE_SDK, app, recaptchaEnterpriseKey, { local: HOST_LOCAL });
   appCheckIniciado = true;
 }
 
+// Cuánto se espera una respuesta antes de cortar (el plan gratuito a veces deja la consulta colgada).
+const ESPERA_GEMINI_MS = 40000;
+// Saturación, cupo agotado o demora: se reintenta con el modelo rápido en vez de mostrar el error.
+const esSaturacion = (e) => /\b(429|503|500)\b|overloaded|RESOURCE_EXHAUSTED|UNAVAILABLE|quota|exceeded|timed? ?out|tard[oó]|abort/i.test(String(e?.message || e || ""));
+
+function conLimite(promesa) {
+  let t;
+  const limite = new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error("Gemini tardó demasiado en responder (timeout)."), { codigo: "demora" })), ESPERA_GEMINI_MS); });
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(t));
+}
+
+/**
+ * Devuelve un objeto con generateContent(partes) y startChat() que usa el modelo configurado y, si Google
+ * responde saturado, sin cupo o tarda demasiado, repite la consulta con gemini-3.5-flash-lite.
+ * `ultimoModelo` dice cuál respondió.
+ */
 export async function modeloGemini(ctx) {
   if (!ctx.fb?.app) throw Object.assign(new Error("El asistente usa Firebase: no está disponible en modo local."), { codigo: "local" });
   const integ = await integracionDeTipo(ctx, "gemini");
@@ -342,9 +358,50 @@ export async function modeloGemini(ctx) {
   if (modeloCache?.clave === clave) return modeloCache.modelo;
   const ai = await import(`${FIREBASE_SDK}/firebase-ai.js`);
   const instancia = ai.getAI(ctx.fb.app, { backend: new ai.GoogleAIBackend() });
-  const modelo = ai.getGenerativeModel(instancia, { model: modeloGeminiVigente(cfg.modelo), systemInstruction: [cfg.instrucciones, LIMITE_TEMA].filter(Boolean).join("\n\n") });
-  modeloCache = { clave, modelo };
-  return modelo;
+  const systemInstruction = [cfg.instrucciones, LIMITE_TEMA].filter(Boolean).join("\n\n");
+  const nombres = [...new Set([modeloGeminiVigente(cfg.modelo), MODELO_GEMINI_RAPIDO])];
+  const modelos = nombres.map((n) => ({ nombre: n, m: ai.getGenerativeModel(instancia, { model: n, systemInstruction }, { timeout: ESPERA_GEMINI_MS }) }));
+  const envoltorio = {
+    ultimoModelo: null,
+    async generateContent(partes) {
+      let error;
+      for (const { nombre, m } of modelos) {
+        try {
+          const r = await conLimite(m.generateContent(partes));
+          envoltorio.ultimoModelo = nombre;
+          return r;
+        } catch (e) {
+          error = e;
+          if (!esSaturacion(e)) throw e;
+          console.warn(`[Gemini] ${nombre} no respondió, se prueba el siguiente:`, e?.message || e);
+        }
+      }
+      throw error;
+    },
+    startChat() {
+      const historial = [];
+      return {
+        async sendMessage(texto) {
+          let error;
+          for (const { nombre, m } of modelos) {
+            try {
+              const r = await conLimite(m.startChat({ history: historial.slice() }).sendMessage(texto));
+              historial.push({ role: "user", parts: [{ text: texto }] }, { role: "model", parts: [{ text: r.response.text() }] });
+              envoltorio.ultimoModelo = nombre;
+              return r;
+            } catch (e) {
+              error = e;
+              if (!esSaturacion(e)) throw e;
+              console.warn(`[Gemini] ${nombre} no respondió, se prueba el siguiente:`, e?.message || e);
+            }
+          }
+          throw error;
+        },
+      };
+    },
+  };
+  modeloCache = { clave, modelo: envoltorio };
+  return envoltorio;
 }
 
 export function explicarErrorGemini(e) {
@@ -352,9 +409,11 @@ export function explicarErrorGemini(e) {
   if (e?.codigo) return t;
   if (e?.codigo === "app-check") return t;
   if (esErrorAppCheck(e)) return "Firebase rechazó el control App Check: recargá la página; si sigue, revisá App Check en la consola de Firebase.";
-  if (/no longer available|is not found|not supported for generateContent|\[404/i.test(t)) return "El modelo de Gemini configurado ya no está disponible: en Plataforma → Integraciones → Gemini poné gemini-3.5-flash.";
+  if (/no longer available|is not found|not supported for generateContent|\[404/i.test(t)) return "El modelo de Gemini configurado ya no está disponible: en Plataforma → Integraciones → Gemini poné gemini-3.5-flash-lite.";
   if (/api-not-enabled|not been used|SERVICE_DISABLED|PERMISSION_DENIED|\[403|terms of service/i.test(t)) return "Pendiente de habilitar en Firebase AI Logic: el dueño del proyecto tiene que entrar a la consola de Firebase → AI Logic → Comenzar, aceptar las condiciones de Google y elegir «Gemini Developer API».";
-  if (/quota|429|RESOURCE_EXHAUSTED/i.test(t)) return "Se agotó la cuota gratuita de Gemini por ahora. Probá más tarde.";
+  if (/overloaded|\[503|UNAVAILABLE/i.test(t)) return "Google tiene saturado Gemini en este momento (también el modelo rápido). Probá de nuevo en un minuto.";
+  if (/quota|429|RESOURCE_EXHAUSTED|exceeded/i.test(t)) return "Se agotó el cupo gratuito de Gemini por ahora (límite por minuto o por día del plan gratuito de Google). Probá en unos minutos.";
+  if (/Failed to fetch|NetworkError|network/i.test(t)) return "No hay conexión con Gemini: revisá la conexión a internet o si un bloqueador/antivirus/firewall bloquea firebasevertexai.googleapis.com.";
   if (/not found|404|model/i.test(t)) return "El modelo configurado no existe. Revisá el nombre en Plataforma → Integraciones → Gemini.";
   if (/app-check|appCheck/i.test(t)) return "El proyecto exige App Check para la IA y este sitio no lo tiene configurado.";
   return `Gemini no respondió: ${t.slice(0, 200)}`;
